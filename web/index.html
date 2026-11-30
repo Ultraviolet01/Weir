@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Weir</title>
+    <script>
+      // Apply a theme chosen by hand before the first paint, so there is no flash. No choice: the device setting decides.
+      try { var t = localStorage.getItem("weir-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+    </script>
+    <meta name="description" content="Weir pays a company's bills with Reactive Network: approved vendors under your line are paid in seconds, everything else waits for you." />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

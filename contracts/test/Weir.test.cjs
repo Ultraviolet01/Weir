@@ -1,0 +1,158 @@
+const { expect } = require("chai");
+const { ethers, network } = require("hardhat");
+
+const SYSTEM = "0x8888888888888888888888888888888888888888";
+const CRON_SOURCE = "0x0000000000000000000000000000000000fffFfF";
+const CRON_TOPIC = "0xb49937fb8970e19fd46d48f7e3fb00d659deac0347f79cd7cb542f0fc1503c70";
+const usd = (n) => ethers.parseUnits(String(n), 6);
+
+// One hardhat chain plays both sides: the "destination" (vaults, token) and Reactive (WeirReactive).
+// relay() does what Reactive Network does: turns a destination log into a react() call,
+// and turns each callback request into a call through the proxy with the reactive address injected.
+describe("Weir on Reactive", function () {
+  let owner, vendor, stranger, proxy, usdc, reactive, factory, vault, system, chainId;
+
+  async function asSystem(fn) {
+    await network.provider.request({ method: "hardhat_impersonateAccount", params: [SYSTEM] });
+    await network.provider.send("hardhat_setBalance", [SYSTEM, "0x56BC75E2D63100000"]);
+    const s = await ethers.getSigner(SYSTEM);
+    const r = await fn(s);
+    await network.provider.request({ method: "hardhat_stopImpersonatingAccount", params: [SYSTEM] });
+    return r;
+  }
+
+  function logRecord(log) {
+    const t = log.topics.map((x) => BigInt(x));
+    while (t.length < 4) t.push(0n);
+    return {
+      chainId, contractAddress: log.address, topic0: t[0], topic1: t[1], topic2: t[2], topic3: t[3],
+      data: log.data, blockNumber: log.blockNumber, opCode: log.topics.length, blockHash: BigInt(log.blockHash),
+      txHash: BigInt(log.transactionHash), logIndex: log.index,
+    };
+  }
+
+  // Feed every log of a destination tx to react(), then deliver the callbacks it asked for. Repeats
+  // until quiet, since a callback can emit events Reactive reacts to in turn.
+  async function relay(tx, rounds = 4) {
+    let receipts = [await tx.wait()];
+    const delivered = [];
+    for (let r = 0; r < rounds && receipts.length; r++) {
+      const next = [];
+      for (const rc of receipts) {
+        for (const log of rc.logs) {
+          const rx = await asSystem((s) => reactive.connect(s).react(logRecord(log)));
+          const rr = await rx.wait();
+          for (const l of rr.logs) {
+            if (l.address.toLowerCase() !== SYSTEM.toLowerCase()) continue;
+            const ev = system.interface.parseLog(l);
+            if (ev?.name !== "CallbackRequested") continue;
+            // the proxy overwrites the first argument with the reactive contract's address
+            const payload = ev.args.payload.slice(0, 10) + ethers.zeroPadValue(reactive.target, 32).slice(2) + ev.args.payload.slice(74);
+            const cb = await proxy.sendTransaction({ to: ev.args.recipient, data: payload, gasLimit: ev.args.gasLimit });
+            delivered.push(ev.args.payload.slice(0, 10));
+            next.push(await cb.wait());
+          }
+        }
+      }
+      receipts = next;
+    }
+    return delivered;
+  }
+
+  beforeEach(async function () {
+    [owner, vendor, stranger, proxy] = await ethers.getSigners();
+    chainId = (await ethers.provider.getNetwork()).chainId;
+    const Sys = await ethers.getContractFactory("MockSystem");
+    const sysImpl = await Sys.deploy();
+    await network.provider.send("hardhat_setCode", [SYSTEM, await ethers.provider.getCode(sysImpl.target)]);
+    system = Sys.attach(SYSTEM);
+
+    usdc = await (await ethers.getContractFactory("MockUSDC")).deploy();
+    reactive = await (await ethers.getContractFactory("WeirReactive")).deploy(chainId, usdc.target);
+    factory = await (await ethers.getContractFactory("WeirFactory")).deploy(usdc.target, proxy.address, reactive.target);
+    await reactive.watchFactory(factory.target);
+
+    const tx = await factory.createVault("Acme", usd(10), usd(25), { value: ethers.parseEther("0.01") });
+    await relay(tx);
+    vault = await ethers.getContractAt("WeirVault", await factory.vaults(0));
+    await usdc.mint(vault.target, usd(100));
+    await vault.setPayee(vendor.address, true, "Northwind Hosting");
+  });
+
+  it("starts watching a vault the moment it is created", async function () {
+    expect(await reactive.watching(vault.target)).to.equal(true);
+    expect(await reactive.vaultCount()).to.equal(1n);
+    expect(await ethers.provider.getBalance(vault.target)).to.equal(ethers.parseEther("0.01"));
+  });
+
+  it("pays an approved payee under the line through a Reactive callback", async function () {
+    const before = await usdc.balanceOf(vendor.address);
+    const calls = await relay(await vault.connect(vendor).fileInvoice(usd(4), "INV-204 March hosting"));
+    expect(calls).to.include(vault.interface.getFunction("settle").selector);
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(4));
+    expect((await vault.getInvoice(0)).status).to.equal(4n); // Paid
+  });
+
+  it("keeps an unknown payee waiting, with no callback at all", async function () {
+    const calls = await relay(await vault.connect(stranger).fileInvoice(usd(9), "INV-1"));
+    expect(calls).to.have.length(0);
+    const inv = await vault.getInvoice(0);
+    expect(inv.status).to.equal(2n); // Waiting
+    expect(inv.reason).to.equal(1n); // NotApproved
+  });
+
+  it("keeps a bill over the line waiting, and the owner can release it", async function () {
+    await relay(await vault.connect(vendor).fileInvoice(usd(12), "INV-big"));
+    expect((await vault.getInvoice(0)).reason).to.equal(2n); // OverLine
+    await vault.release(0);
+    expect((await vault.getInvoice(0)).status).to.equal(4n);
+  });
+
+  it("stops at the daily cap", async function () {
+    for (let i = 0; i < 3; i++) await relay(await vault.connect(vendor).fileInvoice(usd(9), "INV-" + i));
+    const third = await vault.getInvoice(2);
+    expect(third.status).to.equal(2n);
+    expect(third.reason).to.equal(3n); // OverDailyCap
+  });
+
+  it("pays a short bill as soon as the vault is topped up", async function () {
+    await vault.withdraw(owner.address, usd(98));
+    await relay(await vault.connect(vendor).fileInvoice(usd(5), "INV-short"));
+    expect((await vault.getInvoice(0)).status).to.equal(3n); // Short
+    expect(await reactive.short(vault.target)).to.equal(true);
+    const calls = await relay(await usdc.mint(vault.target, usd(20)));
+    expect(calls).to.include(vault.interface.getFunction("retryShort").selector);
+    expect((await vault.getInvoice(0)).status).to.equal(4n);
+  });
+
+  it("pays a recurring bill on Reactive's clock", async function () {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    await relay(await vault.addSchedule(vendor.address, usd(3), 3600, now + 60, "Monthly hosting"));
+    expect(await reactive.nextDue(vault.target)).to.equal(BigInt(now + 60));
+    await reactive.setCron(true);
+
+    await network.provider.send("evm_increaseTime", [120]);
+    await network.provider.send("evm_mine");
+    const before = await usdc.balanceOf(vendor.address);
+    const tick = { chainId, contractAddress: CRON_SOURCE, topic0: CRON_TOPIC, topic1: 0, topic2: 0, topic3: 0, data: "0x", blockNumber: 1, opCode: 1, blockHash: 0, txHash: 0, logIndex: 0 };
+    const rx = await asSystem((s) => reactive.connect(s).react(tick));
+    const rr = await rx.wait();
+    const req = rr.logs.map((l) => { try { return system.interface.parseLog(l); } catch { return null; } }).find((e) => e?.name === "CallbackRequested");
+    expect(req.args.recipient).to.equal(vault.target);
+    const payload = req.args.payload.slice(0, 10) + ethers.zeroPadValue(reactive.target, 32).slice(2);
+    await relay(await proxy.sendTransaction({ to: vault.target, data: payload, gasLimit: 600000 }));
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(3));
+    expect(await reactive.nextDue(vault.target)).to.equal(BigInt(now + 60 + 3600));
+  });
+
+  it("refuses callbacks that are not from the proxy, or not from Weir's reactive contract", async function () {
+    await relay(await vault.connect(stranger).fileInvoice(usd(4), "x"));
+    await expect(vault.connect(stranger).settle(reactive.target, 0)).to.be.revertedWithCustomError(vault, "NotAuthorized");
+    await expect(vault.connect(proxy).settle(stranger.address, 0)).to.be.revertedWithCustomError(vault, "CallbackNotAuthorized");
+  });
+
+  it("only the system contract may call react()", async function () {
+    const fake = { chainId, contractAddress: vault.target, topic0: 0, topic1: 0, topic2: 0, topic3: 0, data: "0x", blockNumber: 0, opCode: 0, blockHash: 0, txHash: 0, logIndex: 0 };
+    await expect(reactive.react(fake)).to.be.revertedWithCustomError(reactive, "NotAuthorized");
+  });
+});

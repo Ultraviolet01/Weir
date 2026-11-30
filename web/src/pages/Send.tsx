@@ -1,0 +1,149 @@
+import { useEffect, useRef, useState } from "react";
+import { isAddress, type Address, type Hex } from "viem";
+import { connect, connectedAccount, explainError, fileInvoice, invoiceStatus, isVault, payeeOf, vaultName } from "../chain.ts";
+import { Icon, Proof, ThemeToggle } from "../components.tsx";
+import { CHAIN, NET_LABEL, TOKEN_SYMBOL } from "../config.ts";
+import { money, parseMoney, REASON_TEXT, shortAddr } from "../model.ts";
+import type { ReasonName } from "../abi.ts";
+
+type Step = "wallet" | "form" | "filed";
+type Live = { status: string; reason: string; id: bigint; tx: Hex; amount: bigint; since: number };
+
+/**
+ * The page behind a company's invoice link, for vendors. Connect the wallet you
+ * want paid, file the invoice on chain, and watch it: if the company approved
+ * this wallet and the bill is under its line, Reactive pays it in seconds.
+ */
+export default function Send({ vault }: { vault: string }) {
+  const [company, setCompany] = useState<string | null | undefined>(undefined);
+  const [wallet, setWallet] = useState<Address>();
+  const [me, setMe] = useState<{ approved: boolean; name: string; line: bigint }>();
+  const [step, setStep] = useState<Step>("wallet");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const [live, setLive] = useState<Live>();
+  const [form, setForm] = useState({ amount: "", ref: "" });
+  const poll = useRef<number>();
+
+  useEffect(() => {
+    if (!isAddress(vault)) { setCompany(null); return; }
+    (async () => {
+      if (!(await isVault(vault))) return setCompany(null);
+      setCompany((await vaultName(vault)) || "this company");
+    })().catch(() => setCompany(null));
+  }, [vault]);
+
+  useEffect(() => { void connectedAccount().then((a) => a && setWallet(a)); }, []);
+  useEffect(() => {
+    if (!wallet || !isAddress(vault)) return;
+    setStep("form");
+    payeeOf(vault, wallet).then(setMe).catch(() => setMe(undefined));
+  }, [wallet, vault]);
+  useEffect(() => () => window.clearInterval(poll.current), []);
+
+  async function onConnect() {
+    setErr(undefined);
+    try { setWallet(await connect()); } catch (e) { setErr(explainError(e)); }
+  }
+
+  async function onFile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!wallet) return;
+    setErr(undefined);
+    setBusy(true);
+    try {
+      const amount = parseMoney(form.amount);
+      if (amount <= 0n) throw new Error("Enter an amount above zero");
+      const { hash, id } = await fileInvoice(wallet, vault as Address, amount, form.ref.trim());
+      const first = await invoiceStatus(vault as Address, id);
+      setLive({ ...first, id, tx: hash, amount, since: Date.now() });
+      setStep("filed");
+      // Watch Reactive pick it up: Queued becomes Paid without anyone else signing.
+      window.clearInterval(poll.current);
+      if (first.status === "Queued") {
+        poll.current = window.setInterval(async () => {
+          const s = await invoiceStatus(vault as Address, id).catch(() => undefined);
+          if (!s) return;
+          setLive((l) => (l ? { ...l, ...s } : l));
+          if (s.status !== "Queued") window.clearInterval(poll.current);
+        }, 1500);
+      }
+    } catch (x) {
+      setErr(explainError(x));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const secs = live ? Math.round((Date.now() - live.since) / 1000) : 0;
+
+  return (
+    <div className="start">
+      <header className="land-nav">
+        <a className="wordmark" href="#/">WEIR</a>
+        <nav><span className="tag">{NET_LABEL}</span><ThemeToggle /></nav>
+      </header>
+      <main className="wrap start-main send">
+        {company === undefined ? <p className="muted">Looking up the company…</p> : company === null ? (
+          <section className="card start-card"><h2>No company here</h2><p className="muted">This link does not point to a company on Weir. Ask them for their invoice link again.</p></section>
+        ) : (
+          <>
+            <div className="start-head">
+              <h1>Send an invoice to {company}</h1>
+              <p>{company} pays its bills with Weir. You file the invoice on {NET_LABEL} from the wallet you want paid. If they approved that wallet and the bill is under their line, it is paid automatically within seconds. Otherwise it waits for them.</p>
+            </div>
+
+            <ol className="send-steps" aria-label="Steps">
+              {[["Connect wallet", "wallet"], ["File the invoice", "form"], ["Get paid", "filed"]].map(([label, s], i) => {
+                const order: Step[] = ["wallet", "form", "filed"];
+                const done = order.indexOf(step) > order.indexOf(s as Step) || (s === "filed" && live?.status === "Paid");
+                return <li key={s} className={done ? "done" : step === s ? "now" : ""}><span>{done ? <Icon name="check" /> : i + 1}</span>{label}</li>;
+              })}
+            </ol>
+
+            {step === "wallet" && (
+              <section className="card start-card">
+                <h2>Connect the wallet you want to be paid in</h2>
+                <p className="muted">{company} pays the invoice to this wallet in {TOKEN_SYMBOL}. Filing costs only a little {CHAIN.nativeCurrency.symbol} for gas.</p>
+                <button className="btn" onClick={() => void onConnect()}><Icon name="wallet" />Connect wallet</button>
+              </section>
+            )}
+
+            {step === "form" && wallet && (
+              <section className="card start-card">
+                <h2>Your invoice</h2>
+                {me && (me.approved
+                  ? <p className="banner ok">{company} approved this wallet{me.name ? ` as ${me.name}` : ""}. Invoices up to {money(me.line)} are paid automatically.</p>
+                  : <p className="banner warn">{company} has not approved this wallet yet. Your invoice will wait for them to pay it by hand.</p>)}
+                <form className="form" onSubmit={(e) => void onFile(e)}>
+                  <label>Amount ({TOKEN_SYMBOL})<input required inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="4.00" /></label>
+                  <label>Reference<input maxLength={140} value={form.ref} onChange={(e) => setForm({ ...form, ref: e.target.value })} placeholder="INV-204, March hosting" /></label>
+                  <p className="hint full muted">Paid to <span className="mono">{shortAddr(wallet)}</span>.</p>
+                  <button className="btn full" disabled={busy}>{busy ? "Filing…" : "File invoice"}</button>
+                </form>
+              </section>
+            )}
+
+            {step === "filed" && live && (
+              <section className={`card start-card send-result ${live.status === "Paid" ? "ok" : live.status === "Queued" ? "" : "warn"}`}>
+                {live.status === "Paid" ? (
+                  <><h2>Paid: {money(live.amount)}</h2><p>Reactive Network saw your invoice and the vault paid you{secs ? ` about ${secs} s after filing` : ""}. Nobody at {company} had to sign.</p></>
+                ) : live.status === "Queued" ? (
+                  <><h2>Filed: Reactive is paying it</h2><p>Your invoice passed {company}'s checks. Waiting for Reactive's callback… {secs} s</p></>
+                ) : live.status === "Short" ? (
+                  <><h2>Filed: paid when they top up</h2><p>{company}'s vault is short right now. Reactive pays you as soon as they add funds.</p></>
+                ) : (
+                  <><h2>Filed: it waits for {company}</h2><p>{REASON_TEXT[live.reason as ReasonName] || "It needs their approval"}. They see it on their dashboard and can pay it in one signature.</p></>
+                )}
+                <p className="muted small">Invoice #{String(live.id)} · <Proof hash={live.tx}>filing transaction</Proof></p>
+                <button className="btn ghost" onClick={() => { setLive(undefined); setStep("form"); setForm({ amount: "", ref: "" }); }}>File another</button>
+              </section>
+            )}
+
+            {err && <p className="error">{err}</p>}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

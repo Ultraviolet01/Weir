@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.29;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {IPayable} from "./reactive-lib/interfaces/IPayable.sol";
+import {AbstractCallback} from "./reactive-lib/base/AbstractCallback.sol";
+
+/// @title WeirVault
+/// @notice A company's bill-paying vault. Vendors file invoices here; the Weir
+/// reactive contract on Reactive Network sees each event and calls back to pay.
+///  - An invoice from an approved payee, under the line, is queued. Reactive pays it.
+///  - Anything else waits for the owner.
+///  - Recurring bills are paid when due, on Reactive's clock, with no bot.
+///  - A bill short of cash is paid as soon as the vault is topped up.
+/// Every payment, automatic or not, stays under the daily cap.
+contract WeirVault is AbstractCallback, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    enum Status { None, Queued, Waiting, Short, Paid, Rejected }
+
+    enum Reason { None, NotApproved, OverLine, OverDailyCap, NoFunds, Paused }
+
+    struct Invoice {
+        address payee;
+        uint128 amount;
+        uint64 filedAt;
+        Status status;
+        Reason reason;
+        string ref;
+    }
+
+    struct Schedule {
+        address payee;
+        uint128 amount;
+        uint64 nextDue;
+        uint32 everySeconds;
+        bool active;
+        string label;
+    }
+
+    IERC20 public immutable token;
+    /// Block the vault was created in: where its history starts.
+    uint256 public immutable createdBlock;
+    address public owner;
+    bool public paused;
+
+    /// Most a single payment may be and still go out without the owner.
+    uint256 public line;
+    /// Most that may leave the vault automatically in one UTC day.
+    uint256 public dailyCap;
+    mapping(uint256 => uint256) public spentOnDay;
+
+    mapping(address => string) public payeeName;
+    mapping(address => bool) public approved;
+    /// Every payee the owner has ever named, approved or not.
+    address[] internal _payees;
+    mapping(address => bool) internal _known;
+
+    Invoice[] internal _invoices;
+    Schedule[] internal _schedules;
+    /// Short invoices waiting for a top-up, oldest first.
+    uint256[] internal _short;
+
+    // Events Reactive listens to.
+    event InvoiceQueued(uint256 indexed id, address indexed payee, uint256 amount);
+    event ShortBy(uint256 indexed id, uint256 amount);
+    event NextDue(uint64 at);
+
+    // Everything else.
+    event InvoiceFiled(uint256 indexed id, address indexed payee, uint256 amount, string ref);
+    event InvoiceWaiting(uint256 indexed id, Reason reason);
+    event InvoicePaid(uint256 indexed id, address indexed payee, uint256 amount, bool byOwner);
+    event InvoiceRejected(uint256 indexed id);
+    event SchedulePaid(uint256 indexed scheduleId, address indexed payee, uint256 amount, uint64 forDue);
+    event ScheduleWaiting(uint256 indexed scheduleId, Reason reason);
+    event ScheduleSet(uint256 indexed scheduleId, address indexed payee, uint256 amount, uint32 everySeconds, uint64 firstDue, string label);
+    event ScheduleStopped(uint256 indexed scheduleId);
+    event PayeeSet(address indexed payee, bool approved, string name);
+    event LimitsSet(uint256 line, uint256 dailyCap);
+    event Paused(bool paused);
+    event Withdrawn(address indexed to, uint256 amount);
+
+    error NotOwner();
+    error BadInvoice();
+    error NotWaiting();
+    error BadSchedule();
+
+    modifier onlyOwner() {
+        if (msg.sender != owner) revert NotOwner();
+        _;
+    }
+
+    constructor(address owner_, IERC20 token_, IPayable callbackProxy_, address reactive_, uint256 line_, uint256 dailyCap_)
+        payable
+        AbstractCallback(callbackProxy_, reactive_)
+    {
+        owner = owner_;
+        token = token_;
+        createdBlock = block.number;
+        line = line_;
+        dailyCap = dailyCap_;
+        emit LimitsSet(line_, dailyCap_);
+    }
+
+    // ------------------------------------------------------------ vendors
+
+    /// @notice A vendor files an invoice from the wallet it wants paid.
+    function fileInvoice(uint128 amount, string calldata ref) external returns (uint256 id) {
+        if (amount == 0 || bytes(ref).length > 140) revert BadInvoice();
+        id = _invoices.length;
+        _invoices.push(Invoice(msg.sender, amount, uint64(block.timestamp), Status.None, Reason.None, ref));
+        emit InvoiceFiled(id, msg.sender, amount, ref);
+        Reason r = _gate(msg.sender, amount);
+        if (r == Reason.None) {
+            _invoices[id].status = Status.Queued;
+            emit InvoiceQueued(id, msg.sender, amount);
+        } else {
+            _wait(id, r);
+        }
+    }
+
+    // ------------------------------------------------------------ Reactive callbacks
+
+    /// @notice Reactive saw InvoiceQueued: pay it if the day's cap and the cash allow.
+    function settle(address /* reactive */ sender, uint256 id)
+        external
+        onlyServiceProvider
+        onlyCallbackSender(sender)
+        nonReentrant
+    {
+        if (id >= _invoices.length || _invoices[id].status != Status.Queued) return;
+        _tryPay(id);
+    }
+
+    /// @notice Reactive saw the vault topped up: retry bills that were short of cash.
+    function retryShort(address sender) external onlyServiceProvider onlyCallbackSender(sender) nonReentrant {
+        uint256[] memory ids = _short;
+        delete _short;
+        for (uint256 i; i < ids.length; i++) {
+            if (_invoices[ids[i]].status == Status.Short) _tryPay(ids[i]);
+        }
+    }
+
+    /// @notice Reactive's clock says a recurring bill is due: pay every due one.
+    function runDue(address sender) external onlyServiceProvider onlyCallbackSender(sender) nonReentrant {
+        uint64 next = type(uint64).max;
+        for (uint256 i; i < _schedules.length; i++) {
+            Schedule storage s = _schedules[i];
+            if (!s.active) continue;
+            if (s.nextDue <= block.timestamp) {
+                Reason r = _gate(s.payee, s.amount);
+                if (r == Reason.None) r = _capAndCash(s.amount);
+                if (r == Reason.None) {
+                    uint64 due = s.nextDue;
+                    s.nextDue = due + s.everySeconds;
+                    _spend(s.amount);
+                    token.safeTransfer(s.payee, s.amount);
+                    emit SchedulePaid(i, s.payee, s.amount, due);
+                } else {
+                    emit ScheduleWaiting(i, r);
+                }
+            }
+            if (s.nextDue < next) next = s.nextDue;
+        }
+        if (next != type(uint64).max) emit NextDue(next);
+    }
+
+    // ------------------------------------------------------------ owner
+
+    function setPayee(address payee, bool ok, string calldata name) external onlyOwner {
+        if (payee == address(0) || bytes(name).length > 60) revert BadSchedule();
+        if (!_known[payee]) {
+            _known[payee] = true;
+            _payees.push(payee);
+        }
+        approved[payee] = ok;
+        payeeName[payee] = name;
+        emit PayeeSet(payee, ok, name);
+    }
+
+    function setLimits(uint256 line_, uint256 dailyCap_) external onlyOwner {
+        line = line_;
+        dailyCap = dailyCap_;
+        emit LimitsSet(line_, dailyCap_);
+    }
+
+    /// @notice Pay a bill that waits. The owner's say-so skips the line and the
+    /// approved list, but never pays more than the vault holds.
+    function release(uint256 id) external onlyOwner nonReentrant {
+        Invoice storage v = _invoices[id];
+        if (v.status != Status.Waiting && v.status != Status.Short && v.status != Status.Queued) revert NotWaiting();
+        v.status = Status.Paid;
+        v.reason = Reason.None;
+        token.safeTransfer(v.payee, v.amount);
+        emit InvoicePaid(id, v.payee, v.amount, true);
+    }
+
+    function reject(uint256 id) external onlyOwner {
+        Invoice storage v = _invoices[id];
+        if (v.status == Status.Paid || v.status == Status.Rejected || v.status == Status.None) revert NotWaiting();
+        v.status = Status.Rejected;
+        emit InvoiceRejected(id);
+    }
+
+    /// @notice A recurring bill to an approved payee, paid on Reactive's clock.
+    function addSchedule(address payee, uint128 amount, uint32 everySeconds, uint64 firstDue, string calldata label)
+        external
+        onlyOwner
+        returns (uint256 sid)
+    {
+        if (payee == address(0) || amount == 0 || everySeconds < 60 || bytes(label).length > 80) revert BadSchedule();
+        sid = _schedules.length;
+        _schedules.push(Schedule(payee, amount, firstDue, everySeconds, true, label));
+        emit ScheduleSet(sid, payee, amount, everySeconds, firstDue, label);
+        emit NextDue(_earliestDue());
+    }
+
+    function stopSchedule(uint256 sid) external onlyOwner {
+        _schedules[sid].active = false;
+        emit ScheduleStopped(sid);
+        emit NextDue(_earliestDue());
+    }
+
+    function setPaused(bool p) external onlyOwner {
+        paused = p;
+        emit Paused(p);
+    }
+
+    function withdraw(address to, uint256 amount) external onlyOwner nonReentrant {
+        token.safeTransfer(to, amount);
+        emit Withdrawn(to, amount);
+    }
+
+    /// @notice Take back gas money held for Reactive's callbacks.
+    function withdrawGas(address payable to, uint256 amount) external onlyOwner {
+        _pay(to, amount);
+    }
+
+    /// @notice Settle any callback debt from the vault's gas money.
+    function coverDebt() external {
+        _coverDebt();
+    }
+
+    // ------------------------------------------------------------ views
+
+    function invoiceCount() external view returns (uint256) {
+        return _invoices.length;
+    }
+
+    function getInvoice(uint256 id) external view returns (Invoice memory) {
+        return _invoices[id];
+    }
+
+    function scheduleCount() external view returns (uint256) {
+        return _schedules.length;
+    }
+
+    function getSchedule(uint256 sid) external view returns (Schedule memory) {
+        return _schedules[sid];
+    }
+
+    function payees() external view returns (address[] memory) {
+        return _payees;
+    }
+
+    function shortIds() external view returns (uint256[] memory) {
+        return _short;
+    }
+
+    function spentToday() public view returns (uint256) {
+        return spentOnDay[block.timestamp / 1 days];
+    }
+
+    function balance() public view returns (uint256) {
+        return token.balanceOf(address(this));
+    }
+
+    // ------------------------------------------------------------ internals
+
+    function _gate(address payee, uint256 amount) internal view returns (Reason) {
+        if (paused) return Reason.Paused;
+        if (!approved[payee]) return Reason.NotApproved;
+        if (amount > line) return Reason.OverLine;
+        return Reason.None;
+    }
+
+    function _capAndCash(uint256 amount) internal view returns (Reason) {
+        if (spentToday() + amount > dailyCap) return Reason.OverDailyCap;
+        if (balance() < amount) return Reason.NoFunds;
+        return Reason.None;
+    }
+
+    function _tryPay(uint256 id) internal {
+        Invoice storage v = _invoices[id];
+        Reason r = _gate(v.payee, v.amount);
+        if (r == Reason.None) r = _capAndCash(v.amount);
+        if (r == Reason.None) {
+            v.status = Status.Paid;
+            v.reason = Reason.None;
+            _spend(v.amount);
+            token.safeTransfer(v.payee, v.amount);
+            emit InvoicePaid(id, v.payee, v.amount, false);
+        } else if (r == Reason.NoFunds) {
+            v.status = Status.Short;
+            v.reason = r;
+            _short.push(id);
+            emit ShortBy(id, v.amount - balance());
+        } else {
+            _wait(id, r);
+        }
+    }
+
+    function _wait(uint256 id, Reason r) internal {
+        _invoices[id].status = Status.Waiting;
+        _invoices[id].reason = r;
+        emit InvoiceWaiting(id, r);
+    }
+
+    function _spend(uint256 amount) internal {
+        spentOnDay[block.timestamp / 1 days] += amount;
+    }
+
+    function _earliestDue() internal view returns (uint64 next) {
+        next = type(uint64).max;
+        for (uint256 i; i < _schedules.length; i++) {
+            if (_schedules[i].active && _schedules[i].nextDue < next) next = _schedules[i].nextDue;
+        }
+        if (next == type(uint64).max) next = 0;
+    }
+}

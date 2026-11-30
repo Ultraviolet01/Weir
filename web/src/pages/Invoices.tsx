@@ -1,0 +1,100 @@
+import { useState } from "react";
+import { Addr, Amount, Card, Empty, Glider, Icon, OwnerNote, PageHead, Pill, href, relTime } from "../components.tsx";
+import { NET_LABEL, TOKEN_SYMBOL } from "../config.ts";
+import { money, num, payeeLabel, REASON_TEXT, STATUS_TEXT, waiting } from "../model.ts";
+import { useApp } from "../state.tsx";
+import type { InvoiceView, VaultData } from "../types.ts";
+
+/** Every invoice vendors filed. The ones that wait are the owner's to pay or reject. */
+export default function Invoices() {
+  const { data, sign, busy, isOwner } = useApp();
+  const [tab, setTab] = useState<"waiting" | "all">("waiting");
+  const [sel, setSel] = useState<bigint | null>(null);
+  if (!data) return null;
+  const open = waiting(data);
+  const list = tab === "waiting" ? open : data.invoices;
+  const current = list.find((v) => v.id === sel) ?? list[0];
+
+  return (
+    <div className="page">
+      <PageHead title="Invoices" sub={open.length ? `${open.length} waiting for you` : "Nothing waiting for you"}>
+        <a className="btn ghost" href={href("vault")}>Invoice link</a>
+      </PageHead>
+      <OwnerNote />
+      <div className="grid g-approvals">
+        <section className="card flush queue">
+          <Glider className="glider-q" selector='.q[aria-current="true"]' />
+          <div className="seg" role="tablist" style={{ marginBottom: 10 }}>
+            <Glider selector='[aria-selected="true"]' />
+            <button role="tab" aria-selected={tab === "waiting"} onClick={() => setTab("waiting")}>Waiting ({open.length})</button>
+            <button role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>All ({data.invoices.length})</button>
+          </div>
+          {list.length === 0 ? <p className="empty" style={{ padding: 18 }}>{tab === "waiting" ? "Nothing waits for you." : "No invoices yet."}</p> : list.map((v) => (
+            <button key={String(v.id)} className="q" aria-current={current?.id === v.id} onClick={() => setSel(v.id)}>
+              <div className="top"><Pill tone={STATUS_TEXT[v.status].tone}>{STATUS_TEXT[v.status].label}</Pill><span className="faint small">{relTime(v.filedAt)}</span></div>
+              <div className="mid"><span>{payeeLabel(v)}</span><span>{money(v.amount)}</span></div>
+              <p>{v.ref || `Invoice #${v.id}`}{v.reason !== "None" && v.status !== "Paid" ? ` · ${REASON_TEXT[v.reason]}` : ""}</p>
+            </button>
+          ))}
+        </section>
+
+        {!current ? (
+          <Card><Empty>When a vendor files an invoice, it shows here with the vault's checks.</Empty></Card>
+        ) : (
+          <section key={String(current.id)} className="card flush detail swap-in">
+            <div>
+              <div className="meta"><Pill tone={STATUS_TEXT[current.status].tone}>{STATUS_TEXT[current.status].label}</Pill><span>Invoice #{String(current.id)}, filed {relTime(current.filedAt)}</span></div>
+              <h2 style={{ marginTop: 14 }}>{current.ref || `Invoice #${current.id}`}</h2>
+              <Amount value={num(current.amount)} unit={TOKEN_SYMBOL} />
+            </div>
+
+            <div className="flow">
+              <div className="end"><span className="muted small">{NET_LABEL}</span><span>{data.name}</span><span className="mono">{num(data.balance)} in the vault</span></div>
+              <div className="arrow"><svg viewBox="0 0 84 20" aria-hidden="true"><path d="M2 10h78m-8-7 8 7-8 7" fill="none" stroke="currentColor" strokeWidth="2" /></svg>Direct {TOKEN_SYMBOL} transfer</div>
+              <div className="end"><span className="muted small">Payee</span><span>{payeeLabel(current)}</span><span><Addr a={current.payee} /></span></div>
+            </div>
+
+            <div>
+              <h3 className="sec-h"><Icon name="shield" />The vault's checks<span className="right">the same ones Reactive's callback runs</span></h3>
+              <ul className="checks">
+                {checks(data, current).map((c) => (
+                  <li key={c.label} className={c.ok ? "ok" : "need"}>
+                    <span className="ic"><Icon name={c.ok ? "check" : "shield"} /></span>
+                    {c.label}
+                    <span className="res">{c.ok ? "Pass" : "Needs you"}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {(current.status === "Waiting" || current.status === "Short") && (
+              <div className="sign-bar">
+                <div>
+                  <p>Signs vault.release({String(current.id)})</p>
+                  <p className="mono">from the owner's wallet: your say-so skips the line and the approved list</p>
+                </div>
+                <div className="head-actions">
+                  <button className="btn danger" disabled={busy || !isOwner} onClick={() => void sign(`Reject invoice #${current.id}`, { fn: "reject", args: [current.id] })}>Reject</button>
+                  <button className="btn" disabled={busy || !isOwner || data.balance < current.amount} title={data.balance < current.amount ? "Not enough in the vault" : undefined} onClick={() => void sign(`Pay ${payeeLabel(current)}`, { fn: "release", args: [current.id] })}>{busy ? "Signing…" : "Pay it now"}</button>
+                </div>
+              </div>
+            )}
+            {current.status === "Waiting" && current.reason === "NotApproved" && (
+              <p className="note-line">Trust this vendor? <a href={href("payees", { payee: current.payee })}>Approve them</a> and their next invoice under your line is paid alone.</p>
+            )}
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function checks(d: VaultData, v: InvoiceView): { label: string; ok: boolean }[] {
+  const approved = d.payees.find((p) => p.address.toLowerCase() === v.payee.toLowerCase())?.approved ?? false;
+  return [
+    { label: "Payee is one you approved", ok: approved },
+    { label: `Under your line of ${money(d.line)}`, ok: v.amount <= d.line },
+    { label: "Payments are not paused", ok: !d.paused },
+    { label: "Enough in the vault", ok: v.status === "Paid" || d.balance >= v.amount },
+  ];
+}

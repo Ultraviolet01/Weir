@@ -1,0 +1,9 @@
+node_modules/
+.env
+*.key
+contracts/artifacts/
+contracts/cache/
+contracts/typechain-types/
+contracts/coverage/
+web/dist/
+.rehearsal/
