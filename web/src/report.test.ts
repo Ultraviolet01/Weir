@@ -16,7 +16,7 @@ test("the workbook has every sheet, with rows as wide as their columns", () => {
 test("invoices say why they wait", () => {
   const rows = sheet("Invoices").rows;
   const row = (ref: string) => rows.find((r) => String(r[4]).includes(ref))!;
-  assert.equal(row("consulting")[8], "Not an approved payee");
+  assert.equal(row("extra servers")[8], "Over today's cap");
   assert.equal(row("retainer")[8], "Over your line");
   assert.equal(row("March hosting")[7], "Paid");
 });

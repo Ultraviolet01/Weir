@@ -11,7 +11,7 @@ const NETS: Record<NetName, { chain: Chain; rpc: string; explorer?: string; labe
   testnet: {
     chain: unichainSepolia, rpc: "https://sepolia.unichain.org", explorer: "https://sepolia.uniscan.xyz", label: "Unichain Sepolia",
     usdc: "0x31d0220469e10c4E71834a79b1f276d740d3768F",
-    factory: "0xF33E6aDDa4CBe67d83fB68bbB852d40b9171Af15", reactive: "0xF33E6aDDa4CBe67d83fB68bbB852d40b9171Af15",
+    factory: "0x09DA46e1b2C13b87337CfF56d1302aC40C7fcD85", reactive: "0x7E7476ef39eA70D1B3F2A1AF7fD93c3e65b6B6d6",
   },
   local: { chain: hardhat, rpc: "http://127.0.0.1:8545", label: "Local chain" },
 };

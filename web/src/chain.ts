@@ -251,6 +251,7 @@ export async function payeeOf(vault: Address, payee: Address): Promise<{ approve
 
 const ERRORS: Record<string, string> = {
   NotOwner: "only the vault's owner can do that",
+  NotApprovedPayee: "this wallet is not an approved payee of this company",
   NotWaiting: "that invoice is not waiting",
   BadInvoice: "the amount or reference is missing or too long",
   BadSchedule: "check the payee, amount and interval",

@@ -53,6 +53,7 @@ export const vaultAbi = parseAbi([
   "event Paused(bool paused)",
   "event Withdrawn(address indexed to, uint256 amount)",
   "error NotOwner()",
+  "error NotApprovedPayee()",
   "error BadInvoice()",
   "error NotWaiting()",
   "error BadSchedule()",

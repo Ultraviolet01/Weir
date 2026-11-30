@@ -35,7 +35,7 @@ export default function Landing() {
 
       <section className="wrap hero">
         <h1>Pays your bills.<br />Only the ones you trust.</h1>
-        <p>Vendors file invoices straight to your company's vault. A contract on Reactive Network sees each one within about a second and pays it, if it is from a vendor you approved and under your line. Everything else waits for you. No bot, no server, nothing to run.</p>
+        <p>Vendors you approve file invoices straight to your company's vault. A contract on Reactive Network sees each one within about a second and pays it if it is under your line. Anything bigger waits for you, and wallets you never approved cannot file at all. No bot, no server, nothing to run.</p>
         <div className="head-actions">
           <a className="btn pill-btn" href="#/start">Get started</a>
           <a className="btn ghost pill-btn" href="#/app/overview">See the demo</a>
@@ -52,7 +52,7 @@ export default function Landing() {
         <div className="three">
           <div><div className="n">1</div><h3>Set the line</h3><p>Create your vault, approve your vendors and set what one payment and one day may be. Only your wallet can change them.</p></div>
           <div><div className="n">2</div><h3>Reactive pays on time</h3><p>A vendor files an invoice. Reactive Network sees the event and calls your vault back to pay it, checked again on the way. Recurring bills run on Reactive's clock.</p></div>
-          <div><div className="n">3</div><h3>You sign the rest</h3><p>A new vendor, a new wallet "for the same vendor", or a bill over your line waits for you, with the reason attached. Short of cash? It pays itself when you top up.</p></div>
+          <div><div className="n">3</div><h3>You sign the rest</h3><p>A bill over your line or past the day's cap waits for you, with the reason attached. A new wallet "for the same vendor" cannot even file until you approve it. Short of cash? It pays itself when you top up.</p></div>
         </div>
       </section>
 

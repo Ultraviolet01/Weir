@@ -16,7 +16,7 @@ test("every() reads like a person", () => {
 
 test("waiting lists only invoices the owner must act on", () => {
   const d = demoData(1_800_000_000);
-  assert.deepEqual(waiting(d).map((v) => v.ref), ["INV-0091 consulting", "Q4 retainer"]);
+  assert.deepEqual(waiting(d).map((v) => v.ref), ["INV-0091 extra servers", "Q4 retainer"]);
 });
 
 test("events read in plain words, naming the payer", () => {

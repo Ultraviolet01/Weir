@@ -10,8 +10,9 @@ import {AbstractCallback} from "./reactive-lib/base/AbstractCallback.sol";
 /// @title WeirVault
 /// @notice A company's bill-paying vault. Vendors file invoices here; the Weir
 /// reactive contract on Reactive Network sees each event and calls back to pay.
-///  - An invoice from an approved payee, under the line, is queued. Reactive pays it.
-///  - Anything else waits for the owner.
+///  - Only payees the owner approved can file. Anyone else is refused: no spam.
+///  - An invoice under the line is queued. Reactive pays it.
+///  - Anything over the line waits for the owner.
 ///  - Recurring bills are paid when due, on Reactive's clock, with no bot.
 ///  - A bill short of cash is paid as soon as the vault is topped up.
 /// Every payment, automatic or not, stays under the daily cap.
@@ -83,6 +84,7 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     event Withdrawn(address indexed to, uint256 amount);
 
     error NotOwner();
+    error NotApprovedPayee();
     error BadInvoice();
     error NotWaiting();
     error BadSchedule();
@@ -106,8 +108,10 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
 
     // ------------------------------------------------------------ vendors
 
-    /// @notice A vendor files an invoice from the wallet it wants paid.
+    /// @notice An approved vendor files an invoice from the wallet it wants paid.
+    /// Wallets the owner has not approved are refused, so the invoice link cannot be spammed.
     function fileInvoice(uint128 amount, string calldata ref) external returns (uint256 id) {
+        if (!approved[msg.sender]) revert NotApprovedPayee();
         if (amount == 0 || bytes(ref).length > 140) revert BadInvoice();
         id = _invoices.length;
         _invoices.push(Invoice(msg.sender, amount, uint64(block.timestamp), Status.None, Reason.None, ref));

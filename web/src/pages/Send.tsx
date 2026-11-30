@@ -90,7 +90,7 @@ export default function Send({ vault }: { vault: string }) {
           <>
             <div className="start-head">
               <h1>Send an invoice to {company}</h1>
-              <p>{company} pays its bills with Weir. You file the invoice on {NET_LABEL} from the wallet you want paid. If they approved that wallet and the bill is under their line, it is paid automatically within seconds. Otherwise it waits for them.</p>
+              <p>{company} pays its bills with Weir. You file the invoice on {NET_LABEL} from the wallet you want paid, once they have approved it. Under their line, it is paid automatically within seconds. Over it, it waits for them.</p>
             </div>
 
             <ol className="send-steps" aria-label="Steps">
@@ -109,12 +109,22 @@ export default function Send({ vault }: { vault: string }) {
               </section>
             )}
 
-            {step === "form" && wallet && (
+            {step === "form" && wallet && me && !me.approved && (
+              <section className="card start-card">
+                <h2>Ask {company} to approve this wallet</h2>
+                <p className="muted">Only wallets {company} has approved can file invoices here, which keeps fake invoices out. Send them this address. Once they approve it, come back to this link and file.</p>
+                <p className="mono" style={{ wordBreak: "break-all" }}>{wallet}</p>
+                <div className="head-actions" style={{ justifyContent: "flex-start" }}>
+                  <button className="btn" onClick={() => void navigator.clipboard?.writeText(wallet).then(() => setErr(undefined)).catch(() => undefined)}>Copy my address</button>
+                  <button className="btn ghost" onClick={() => void payeeOf(vault as Address, wallet).then(setMe)}>I've been approved: check again</button>
+                </div>
+              </section>
+            )}
+
+            {step === "form" && wallet && me?.approved && (
               <section className="card start-card">
                 <h2>Your invoice</h2>
-                {me && (me.approved
-                  ? <p className="banner ok">{company} approved this wallet{me.name ? ` as ${me.name}` : ""}. Invoices up to {money(me.line)} are paid automatically.</p>
-                  : <p className="banner warn">{company} has not approved this wallet yet. Your invoice will wait for them to pay it by hand.</p>)}
+                <p className="banner ok">{company} approved this wallet{me.name ? ` as ${me.name}` : ""}. Invoices up to {money(me.line)} are paid automatically within seconds; larger ones wait for them.</p>
                 <form className="form" onSubmit={(e) => void onFile(e)}>
                   <label>Amount ({TOKEN_SYMBOL})<input required inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="4.00" /></label>
                   <label>Reference<input maxLength={140} value={form.ref} onChange={(e) => setForm({ ...form, ref: e.target.value })} placeholder="INV-204, March hosting" /></label>

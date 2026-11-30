@@ -93,9 +93,15 @@ describe("Weir on Reactive", function () {
     expect((await vault.getInvoice(0)).status).to.equal(4n); // Paid
   });
 
-  it("keeps an unknown payee waiting, with no callback at all", async function () {
-    const calls = await relay(await vault.connect(stranger).fileInvoice(usd(9), "INV-1"));
-    expect(calls).to.have.length(0);
+  it("refuses an invoice from a wallet the owner has not approved: no spam", async function () {
+    await expect(vault.connect(stranger).fileInvoice(usd(9), "INV-1")).to.be.revertedWithCustomError(vault, "NotApprovedPayee");
+    expect(await vault.invoiceCount()).to.equal(0n);
+  });
+
+  it("an invoice already queued waits if the owner removes the payee before Reactive pays", async function () {
+    const tx = await vault.connect(vendor).fileInvoice(usd(4), "INV-2");
+    await vault.setPayee(vendor.address, false, "Northwind Hosting");
+    await relay(tx);
     const inv = await vault.getInvoice(0);
     expect(inv.status).to.equal(2n); // Waiting
     expect(inv.reason).to.equal(1n); // NotApproved
@@ -146,7 +152,7 @@ describe("Weir on Reactive", function () {
   });
 
   it("refuses callbacks that are not from the proxy, or not from Weir's reactive contract", async function () {
-    await relay(await vault.connect(stranger).fileInvoice(usd(4), "x"));
+    await relay(await vault.connect(vendor).fileInvoice(usd(4), "x"));
     await expect(vault.connect(stranger).settle(reactive.target, 0)).to.be.revertedWithCustomError(vault, "NotAuthorized");
     await expect(vault.connect(proxy).settle(stranger.address, 0)).to.be.revertedWithCustomError(vault, "CallbackNotAuthorized");
   });

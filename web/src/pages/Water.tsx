@@ -428,7 +428,7 @@ export default function Water({ fallback }: { fallback: ReactNode }) {
       <div className="w-bill hold" ref={(el) => { tags.current.waiting = el; }}>
         <b>Unknown payee · 9 USDC</b>
         <span className="ck no">✕ Not an approved payee</span>
-        <span className="done">Waits for you</span>
+        <span className="done">Refused at the weir</span>
       </div>
       <div className="w-tag line" ref={(el) => { tags.current.line = el; }}>Your line · 10 USDC a payment</div>
       <p className={`water-hint${touched ? " gone" : ""}`} aria-hidden="true">Touch the water</p>
