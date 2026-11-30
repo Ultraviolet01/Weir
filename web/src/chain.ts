@@ -74,20 +74,31 @@ export async function readVault(vault: Address): Promise<VaultData> {
   };
 }
 
-const CHUNK = 50_000n;
+/** Unichain Sepolia's public RPC serves logs for at most 1,000 blocks (about 17 minutes) a request. */
+const CHUNK = 1000n;
+/** How far back history goes: 300 chunks, about 3.5 days at 1-second blocks. */
+const MAX_CHUNKS = 300;
+const PARALLEL = 10;
 
-/** The vault's own events since it was created, newest first, read in chunks public RPCs accept. */
+/** The vault's own events since it was created (or the last few days), newest first. */
 async function readEvents(vault: Address, from: bigint): Promise<VaultEvent[]> {
   const head = await publicClient.getBlockNumber();
+  const ranges: [bigint, bigint][] = [];
+  for (let end = head; end >= from && ranges.length < MAX_CHUNKS; end -= CHUNK) {
+    const start = end - CHUNK + 1n > from ? end - CHUNK + 1n : from;
+    ranges.push([start, end]);
+    if (start === from) break;
+  }
   const out: VaultEvent[] = [];
-  for (let start = from; start <= head; start += CHUNK) {
-    const end = start + CHUNK - 1n > head ? head : start + CHUNK - 1n;
-    const logs = await publicClient.getLogs({ address: vault, fromBlock: start, toBlock: end });
-    for (const l of logs) {
-      try {
-        const ev = decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics });
-        out.push({ kind: ev.eventName, block: l.blockNumber!, tx: l.transactionHash!, logIndex: l.logIndex!, args: (ev.args ?? {}) as Record<string, unknown> });
-      } catch { /* not one of ours */ }
+  for (let i = 0; i < ranges.length; i += PARALLEL) {
+    const batch = await Promise.all(ranges.slice(i, i + PARALLEL).map(([a, b]) => publicClient.getLogs({ address: vault, fromBlock: a, toBlock: b })));
+    for (const logs of batch) {
+      for (const l of logs) {
+        try {
+          const ev = decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics });
+          out.push({ kind: ev.eventName, block: l.blockNumber!, tx: l.transactionHash!, logIndex: l.logIndex!, args: (ev.args ?? {}) as Record<string, unknown> });
+        } catch { /* not one of ours */ }
+      }
     }
   }
   const blocks = [...new Set(out.slice(-150).map((e) => e.block))];
