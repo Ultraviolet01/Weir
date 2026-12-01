@@ -8,10 +8,10 @@ const BRIDGE = "0xea58fcA6849d79EAd1f26608855c2D6407d54Ce2";
 const SECTIONS = [
   ["overview", "Overview"],
   ["architecture", "Architecture"],
-  ["roadmap", "Roadmap"],
   ["start", "Getting started"],
   ["features", "Core features"],
   ["faq", "FAQs & troubleshooting"],
+  ["roadmap", "Roadmap"],
 ];
 
 /** The documentation: what Weir is, how it works, where it is going, and how to use it. */
@@ -93,25 +93,6 @@ vault.runDue() when it is due                     the vault and drops the tick w
             <p>Claude reads invoice files and writes short notes. It never moves money. The vault's rules and the owner's signature decide every payment.</p>
           </section>
 
-          <section id="roadmap">
-            <h2>Roadmap</h2>
-            <h3>Done (testnet)</h3>
-            <ul className="plain">
-              <li>Vault, factory and reactive contracts on Unichain Sepolia and Reactive Lasna, with 23 contract tests.</li>
-              <li>Approved-vendor filing, the line, the daily cap, the reserve, and access requests from unknown wallets.</li>
-              <li>Scheduled and recurring bills on Reactive's clock.</li>
-              <li>Invoice files and photos read by Claude, flagged, and filed for vendors in one signature.</li>
-              <li>An end-to-end recorded run: 26 of 26 checks passed on chain, with every transaction linked in the evidence file.</li>
-            </ul>
-            <h3>Next (proposed, not committed)</h3>
-            <ul className="plain">
-              <li>An independent security review of the contracts before any real money.</li>
-              <li>More than one owner, so one person cannot change the rules alone.</li>
-              <li>Vendors see the status of their own invoices.</li>
-            </ul>
-            <p className="muted">Weir is testnet only. It is not audited, and it should not hold real money.</p>
-          </section>
-
           <section id="start">
             <h2>Getting started</h2>
             <h3>1. Connect a wallet</h3>
@@ -175,6 +156,25 @@ vault.runDue() when it is due                     the vault and drops the tick w
             <p>The public RPC serves about 3.5 days of event history in the dashboard. Older payments are still on chain in the explorer.</p>
             <h3>Where do I report a problem?</h3>
             <p>Open an issue on <a href={GITHUB}>GitHub</a>. Include the page, what you did, and the transaction hash if there is one.</p>
+          </section>
+
+          <section id="roadmap">
+            <h2>Roadmap</h2>
+            <h3>Done (testnet)</h3>
+            <ul className="plain">
+              <li>Vault, factory and reactive contracts on Unichain Sepolia and Reactive Lasna, with 23 contract tests.</li>
+              <li>Approved-vendor filing, the line, the daily cap, the reserve, and access requests from unknown wallets.</li>
+              <li>Scheduled and recurring bills on Reactive's clock.</li>
+              <li>Invoice files and photos read by Claude, flagged, and filed for vendors in one signature.</li>
+              <li>An end-to-end recorded run: 26 of 26 checks passed on chain, with every transaction linked in the evidence file.</li>
+            </ul>
+            <h3>Next (proposed, not committed)</h3>
+            <ul className="plain">
+              <li>An independent security review of the contracts before any real money.</li>
+              <li>More than one owner, so one person cannot change the rules alone.</li>
+              <li>Vendors see the status of their own invoices.</li>
+            </ul>
+            <p className="muted">Weir is testnet only. It is not audited, and it should not hold real money.</p>
           </section>
         </main>
       </div>
