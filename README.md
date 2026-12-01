@@ -6,7 +6,7 @@ Not every vendor will file through the link: some send a PDF or a photo. The own
 
 - Site: https://tryweir.vercel.app
 - Buildathon: Reactive Omni Buildathon, track **Set It and Forget It**
-- Demo video (2 min 50 s): [`docs/weir-demo.mp4`](docs/weir-demo.mp4)
+- Demo video (2 min 50 s, with a voice-over): YouTube link to be added
 - Evidence: every transaction of a live end-to-end run, origin event to callback: [`docs/EVIDENCE.md`](docs/EVIDENCE.md)
 
 ## How it works
@@ -49,7 +49,7 @@ vault.runDue()  ◀── callback when due ────────────
 | `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (23 tests) |
 | `contracts/scripts/loop-demo.cjs` | Creates a vault, approves a vendor, files an invoice and waits for Reactive's callback, on testnet |
 | `tools/demo/` | The recorded, asserted, live end-to-end run through the real site (`demo.cjs`) and its video overlays |
-| `docs/EVIDENCE.md`, `docs/weir-demo.mp4`, `docs/sample-treasury-report.xlsx` | Transaction evidence, the demo video, a sample Excel report from that run |
+| `docs/EVIDENCE.md`, `docs/sample-treasury-report.xlsx` | Transaction evidence and a sample Excel report from that run |
 | `contracts/scripts/deploy.cjs` | Deploys to Lasna and Unichain Sepolia and wires them together |
 | `web/` | Landing page, founder dashboard, vendor invoice page (React, Vite, viem) |
 | `web/api/` | Two Vercel functions, `scan` (read one invoice document) and `note` (a short advisory note). They answer only the vault's owner, proved by a wallet signature, and keep the Anthropic key off the browser. `_core.ts` holds the logic; `core.test.ts` the tests |
@@ -138,7 +138,7 @@ You need one key funded on two chains:
 | Built during the event | Git history starts 30 November 2026, within 5 Nov to 5 Dec; Reactive's base contracts are copied unchanged as a dependency (`contracts/contracts/reactive-lib/`) |
 | Deployed contract addresses | The table above, and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) |
 | Transaction hashes showing the full loop, origin event to callback | The table above, and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) |
-| Demo video under 3 minutes | [`docs/weir-demo.mp4`](docs/weir-demo.mp4), 2 min 50 s, with a voice-over |
+| Demo video under 3 minutes | YouTube link to be added (2 min 50 s, with a voice-over) |
 | Reactive transactions and callbacks visible on chain (Execution) | `react()` on Lasna and the callbacks from Reactive's signer on Unichain Sepolia, all linked in the evidence |
 | Reactive contract does real work (Integration) | It creates the subscriptions per vault, pays invoices, retries on deposits, and runs the clock itself, switching it on, faster, slower and off |
 | Docs someone else can follow (Craft) | The site's own page at `#/docs`, and this README: "Check it", "Deploy it", "Use it", and the recorded-run script |

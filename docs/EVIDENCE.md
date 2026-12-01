@@ -1,6 +1,6 @@
 # Evidence: a live end-to-end run on testnet
 
-One continuous, recorded run of the deployed contracts, driven through the real site ([`tools/demo/demo.cjs`](../tools/demo/demo.cjs); video: [`docs/weir-demo.mp4`](weir-demo.mp4), 2 min 50 s). Every step was asserted on chain: 26 of 26 checks passed. Nothing here is mocked: the founder, two vendors and a stranger are separate wallets, and the payer is the reactive contract on Reactive Lasna. The scan chapter calls the real Anthropic API (Claude Haiku 5.5) on the sample files in [`docs/sample-invoices`](sample-invoices).
+One continuous, recorded run of the deployed contracts, driven through the real site ([`tools/demo/demo.cjs`](../tools/demo/demo.cjs); video: on YouTube (link to be added), 2 min 50 s). Every step was asserted on chain: 26 of 26 checks passed. Nothing here is mocked: the founder, two vendors and a stranger are separate wallets, and the payer is the reactive contract on Reactive Lasna. The scan chapter calls the real Anthropic API (Claude Haiku 5.5) on the sample files in [`docs/sample-invoices`](sample-invoices).
 
 | What | Where | Address |
 |---|---|---|
