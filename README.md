@@ -7,6 +7,7 @@ Not every vendor will file through the link: some send a PDF or a photo. The own
 - Site: https://tryweir.vercel.app
 - Buildathon: Reactive Omni Buildathon, track **Set It and Forget It**
 - Demo video (2 min 50 s, with a voice-over): https://youtu.be/gHsOfeOkCYw
+- Email notices: the owner can have an email sent when a vendor asks to be approved, a bill waits, is paid, or the vault is short of cash (see **Vault** on the site)
 - Evidence: every transaction of a live end-to-end run, origin event to callback: [`docs/EVIDENCE.md`](docs/EVIDENCE.md)
 
 ## How it works
@@ -48,12 +49,14 @@ vault.runDue()  ◀── callback when due ────────────
 | `contracts/contracts/reactive-lib/` | Reactive's Omni base contracts (`AbstractReactive`, `AbstractCallback`), copied unchanged from `Reactive-Network/reactive-lib-omni` |
 | `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (23 tests) |
 | `contracts/scripts/loop-demo.cjs` | Creates a vault, approves a vendor, files an invoice and waits for Reactive's callback, on testnet |
-| `tools/demo/` | The recorded, asserted, live end-to-end run through the real site (`demo.cjs`) and its video overlays |
+| `tools/demo/` | The recorded, asserted, live end-to-end run through the real site (`demo.cjs`), its video overlays, and the voice-over (`narration.py` speaks each caption, `voiceover.py` lays the narration onto the video) |
 | `docs/EVIDENCE.md`, `docs/sample-treasury-report.xlsx` | Transaction evidence and a sample Excel report from that run |
 | `contracts/scripts/deploy.cjs` | Deploys to Lasna and Unichain Sepolia and wires them together |
 | `web/` | Landing page, founder dashboard, vendor invoice page (React, Vite, viem) |
 | `web/api/` | Two Vercel functions, `scan` (read one invoice document) and `note` (a short advisory note). They answer only the vault's owner, proved by a wallet signature, and keep the Anthropic key off the browser. `_core.ts` holds the logic; `core.test.ts` the tests |
 | `web/scripts/` | `scan-live.ts` and `note-live.ts`: run the AI code against the real key |
+| `web/src/notify.ts`, the Vault page's **Email notices** box | The owner types an email and signs with the vault's wallet to confirm it. The signed request goes to the notifier |
+| `notifier/` | A Node service on Railway. It watches every vault once a minute and emails the owner when a vendor asks to be approved, a bill waits, is paid, or the vault is short of cash. It also saves and removes emails for signed requests from the owner. Its tests: `cd notifier && npm test` |
 | `docs/sample-invoices/`, `tools/sample-invoices.cjs` | Five sample invoices (two PDFs, two photos, one fraud attempt) and the script that makes them |
 
 ## Check it
@@ -75,7 +78,8 @@ vault.runDue()  ◀── callback when due ────────────
    - "refuses callbacks that are not from the proxy, or not from Weir's reactive contract"
 
 3. Run `cd web && npm test`. See 19 passing tests, 9 of them for the AI functions: owner-only access, vendor names matching apart from a legal suffix, a hostile model answer clamped, duplicate and currency checks that do not depend on the model, and refusal of bad uploads before any AI call.
-4. Optional, with a key: `cd web && ANTHROPIC_KEY=… npx tsx scripts/scan-live.ts <vault> <owner key file>` reads the sample invoices and prints what Weir noticed.
+4. Run `cd notifier && npm test`. See 2 passing tests: the email text for each vault event, and that a sign-up is accepted only from the vault's owner with a fresh signature.
+5. Optional, with a key: `cd web && ANTHROPIC_KEY=… npx tsx scripts/scan-live.ts <vault> <owner key file>` reads the sample invoices and prints what Weir noticed.
 
 ## Deploy it (testnet)
 
@@ -89,6 +93,13 @@ You need one key funded on two chains:
 1. Run `DEPLOYER_PRIVATE_KEY=0x… npm run deploy:testnet`. See the `WeirReactive` and `WeirFactory` addresses and the `watchFactory` transaction. They are also written to `contracts/deployment.testnet.json`.
 2. The deploy writes the addresses to `web/src/deployment.json`, which the site and the AI functions both read. Run the site with `cd web && npm run dev`. Open http://localhost:5173. The dev server also serves `/api/scan` and `/api/note`.
 3. For the AI features, set `ANTHROPIC_API_KEY` (or `ANTHROPIC_KEY`) where the site runs: in Vercel, Project Settings, Environment Variables; locally, in your shell. Without a key the rest of Weir works and the AI panel says it is not set up.
+4. For email notices, deploy `notifier/` as a Railway service in the same project as its Postgres database. Set these variables on the service:
+   - `DATABASE_URL`: reference the Postgres service's `DATABASE_URL`
+   - `BREVO_API_KEY`: a Brevo API key (secret; set it in the dashboard)
+   - `SENDER_EMAIL`: a sender verified in Brevo, for example `weiralerts@gmail.com`
+   - `FACTORY`, `FACTORY_BLOCK`, `RPC_URL`: the factory address, its deploy block, and `https://sepolia.unichain.org`
+   - `SITE_URL` and `CORS_ORIGIN`: `https://tryweir.vercel.app`
+   Generate a public domain for the service, and set `VITE_NOTIFY_URL` on the site to that domain if it differs from the default in `web/src/notify.ts`. Without `BREVO_API_KEY` the service logs each email instead of sending it.
 
 ## Use it (a founder)
 
@@ -97,6 +108,7 @@ You need one key funded on two chains:
 3. On **Payees**, approve a vendor's wallet. On **Vault**, deposit test USDC (Circle faucet, Unichain Sepolia) and copy the invoice link.
 4. Invoices that arrive as PDFs or photos: on **Invoices**, click **Scan invoices**, drop the files, check the table, and click **File N invoices** (one signature). Weir holds back anything suspicious, and **Ask Weir about this** on a waiting invoice or an access request gives a short note.
 5. Send the link to the vendors who will file themselves. A new vendor's request shows under **Needs you**: approve it on **Payees**. Paid invoices show on **Activity**, with "Paid alone" and the transaction. Waiting ones show on **Invoices**, where **Pay it later** schedules one for a date, or for when the vault can cover it and keep the **reserve** (set on **Rules**).
+6. Email notices: on **Vault**, type your email and confirm with your wallet. Your wallet signs a message, which proves the wallet is the owner's, and a confirmation email is sent. You'll get an email when a vendor asks to be approved, a bill waits, is paid, or the vault is short of cash. Turn them off the same way.
 
 ## Use it (a vendor)
 
@@ -165,6 +177,8 @@ You need one key funded on two chains:
 | `piper-tts` (Piper, open-source text to speech, MIT) with the `en_US-lessac-medium` voice from `rhasspy/piper-voices` | The demo video's voice-over (`tools/demo/narration.py`, `tools/demo/voiceover.py`). Not needed to run the app |
 | `@anthropic-ai/sdk` | The scan and note functions (Claude Haiku 5.5 reads invoice documents and writes the notes) |
 | `exceljs` | The dashboard's Excel treasury report (loaded only when exporting) |
+| Brevo transactional email API (HTTPS, called directly; no SDK) | The notifier's email notices, sent from the verified sender |
+| `pg` (node-postgres) | The notifier's database |
 | `three` | The landing page's 3D weir (loaded only on the landing page; a flat SVG shows without WebGL) |
 | Fraunces, Hanken Grotesk, Geist Mono (Google Fonts, OFL) | The site's type |
 
