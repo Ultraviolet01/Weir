@@ -1,18 +1,19 @@
 import { useState } from "react";
 import { Addr, Amount, Card, Empty, Glider, Icon, OwnerNote, PageHead, Pill, href, relTime } from "../components.tsx";
 import { NET_LABEL, TOKEN_SYMBOL } from "../config.ts";
-import { money, num, payeeLabel, REASON_TEXT, STATUS_TEXT, waiting } from "../model.ts";
+import { money, num, payeeLabel, REASON_TEXT, scheduledNote, STATUS_TEXT, waiting } from "../model.ts";
 import { useApp } from "../state.tsx";
 import type { InvoiceView, VaultData } from "../types.ts";
 
 /** Every invoice vendors filed. The ones that wait are the owner's to pay or reject. */
 export default function Invoices() {
   const { data, sign, busy, isOwner } = useApp();
-  const [tab, setTab] = useState<"waiting" | "all">("waiting");
+  const [tab, setTab] = useState<"waiting" | "scheduled" | "all">("waiting");
   const [sel, setSel] = useState<bigint | null>(null);
   if (!data) return null;
   const open = waiting(data);
-  const list = tab === "waiting" ? open : data.invoices;
+  const scheduled = data.invoices.filter((v) => v.status === "Scheduled");
+  const list = tab === "waiting" ? open : tab === "scheduled" ? scheduled : data.invoices;
   const current = list.find((v) => v.id === sel) ?? list[0];
 
   return (
@@ -27,13 +28,14 @@ export default function Invoices() {
           <div className="seg" role="tablist" style={{ marginBottom: 10 }}>
             <Glider selector='[aria-selected="true"]' />
             <button role="tab" aria-selected={tab === "waiting"} onClick={() => setTab("waiting")}>Waiting ({open.length})</button>
+            <button role="tab" aria-selected={tab === "scheduled"} onClick={() => setTab("scheduled")}>Scheduled ({scheduled.length})</button>
             <button role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>All ({data.invoices.length})</button>
           </div>
-          {list.length === 0 ? <p className="empty" style={{ padding: 18 }}>{tab === "waiting" ? "Nothing waits for you." : "No invoices yet."}</p> : list.map((v) => (
+          {list.length === 0 ? <p className="empty" style={{ padding: 18 }}>{tab === "waiting" ? "Nothing waits for you." : tab === "scheduled" ? "Nothing is scheduled." : "No invoices yet."}</p> : list.map((v) => (
             <button key={String(v.id)} className="q" aria-current={current?.id === v.id} onClick={() => setSel(v.id)}>
               <div className="top"><Pill tone={STATUS_TEXT[v.status].tone}>{STATUS_TEXT[v.status].label}</Pill><span className="faint small">{relTime(v.filedAt)}</span></div>
               <div className="mid"><span>{payeeLabel(v)}</span><span>{money(v.amount)}</span></div>
-              <p>{v.ref || `Invoice #${v.id}`}{v.reason !== "None" && v.status !== "Paid" ? ` · ${REASON_TEXT[v.reason]}` : ""}</p>
+              <p>{v.ref || `Invoice #${v.id}`}{v.status === "Scheduled" ? ` · ${scheduledNote(v)}` : v.reason !== "None" && v.status !== "Paid" ? ` · ${REASON_TEXT[v.reason]}` : ""}</p>
             </button>
           ))}
         </section>
@@ -67,6 +69,21 @@ export default function Invoices() {
               </ul>
             </div>
 
+            {current.status === "Scheduled" && (
+              <>
+                <p className="banner ok">{scheduledNote(current)}. {current.ownerScheduled ? "You scheduled it: it skips the line and the approved list, but not the daily cap or the reserve." : "Nothing for you to do."}</p>
+                <div className="sign-bar">
+                  <div><p>Changed your mind?</p><p className="mono">Pay it yourself now, or reject it</p></div>
+                  <div className="head-actions">
+                    <button className="btn danger" disabled={busy || !isOwner} onClick={() => void sign(`Reject invoice #${current.id}`, { fn: "reject", args: [current.id] })}>Reject</button>
+                    <button className="btn" disabled={busy || !isOwner || data.balance < current.amount} onClick={() => void sign(`Pay ${payeeLabel(current)}`, { fn: "release", args: [current.id] })}>{busy ? "Signing…" : "Pay it now"}</button>
+                  </div>
+                </div>
+              </>
+            )}
+            {(current.status === "Waiting" || current.status === "Short") && (
+              <PayLater invoice={current} reserve={data.reserve} />
+            )}
             {(current.status === "Waiting" || current.status === "Short") && (
               <div className="sign-bar">
                 <div>
@@ -89,12 +106,38 @@ export default function Invoices() {
   );
 }
 
+/** Pay a waiting bill later: on a date, or as soon as the vault can cover it and keep the reserve. */
+function PayLater({ invoice, reserve }: { invoice: InvoiceView; reserve: bigint }) {
+  const { sign, busy, isOwner } = useApp();
+  const [mode, setMode] = useState<"asap" | "date">("asap");
+  const [when, setWhen] = useState(() => new Date(Date.now() + 24 * 3600_000).toISOString().slice(0, 16));
+  const at = mode === "asap" ? 0n : BigInt(Math.floor(new Date(when).getTime() / 1000));
+  return (
+    <div className="pay-later">
+      <h3 className="sec-h"><Icon name="doc" />Pay it later</h3>
+      <div className="seg" role="radiogroup" aria-label="When to pay">
+        <button role="radio" aria-checked={mode === "asap"} className={mode === "asap" ? "on" : ""} onClick={() => setMode("asap")}>As soon as we can cover it</button>
+        <button role="radio" aria-checked={mode === "date"} className={mode === "date" ? "on" : ""} onClick={() => setMode("date")}>On a date</button>
+      </div>
+      {mode === "date" && <label className="inline-label">Not before<input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>}
+      <p className="muted small">
+        {mode === "asap"
+          ? `Reactive pays ${money(invoice.amount)} as soon as the vault holds that plus the ${money(reserve)} reserve, and a deposit alone triggers it.`
+          : "On that date Reactive's clock pays it, if the vault can cover it and keep the reserve."} Your say-so skips the line and the approved list; the daily cap still applies.
+      </p>
+      <button className="btn ghost" disabled={busy || !isOwner || (mode === "date" && at <= BigInt(Math.floor(Date.now() / 1000)))} onClick={() => void sign(mode === "asap" ? "Schedule the payment" : "Schedule for a date", { fn: "authorize", args: [invoice.id, at] })}>
+        {busy ? "Signing…" : "Schedule it"}
+      </button>
+    </div>
+  );
+}
+
 function checks(d: VaultData, v: InvoiceView): { label: string; ok: boolean }[] {
   const approved = d.payees.find((p) => p.address.toLowerCase() === v.payee.toLowerCase())?.approved ?? false;
   return [
     { label: "Payee is one you approved", ok: approved },
     { label: `Under your line of ${money(d.line)}`, ok: v.amount <= d.line },
     { label: "Payments are not paused", ok: !d.paused },
-    { label: "Enough in the vault", ok: v.status === "Paid" || d.balance >= v.amount },
+    { label: d.reserve > 0n ? `Enough in the vault, keeping ${money(d.reserve)} in reserve` : "Enough in the vault", ok: v.status === "Paid" || d.balance >= v.amount + d.reserve },
   ];
 }

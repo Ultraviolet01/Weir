@@ -574,3 +574,8 @@ details[open] > :not(summary) { animation: rise 0.35s var(--ease) both; }
   .flow .arrow { max-width: none; display: flex; align-items: center; justify-content: center; gap: 4px; }
   .flow .arrow svg { width: 44px; transform: rotate(90deg); margin: 6px 0; }
 }
+
+.pay-later { display: grid; gap: 10px; padding: 14px 0 4px; border-top: 1px solid var(--line); }
+.pay-later .seg button.on, .pay-later .seg button[aria-checked="true"] { background: var(--surface); color: var(--ink); }
+.pay-later .inline-label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.pay-later p { margin: 0; }

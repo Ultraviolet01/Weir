@@ -140,6 +140,8 @@ export default function Send({ vault }: { vault: string }) {
                   <><h2>Paid: {money(live.amount)}</h2><p>Reactive Network saw your invoice and the vault paid you{secs ? ` about ${secs} s after filing` : ""}. Nobody at {company} had to sign.</p></>
                 ) : live.status === "Queued" ? (
                   <><h2>Filed: Reactive is paying it</h2><p>Your invoice passed {company}'s checks. Waiting for Reactive's callback… {secs} s</p></>
+                ) : live.status === "Scheduled" ? (
+                  <><h2>Filed: Reactive will pay it later</h2><p>{live.reason === "OverDailyCap" ? `${company} has paid out its daily limit. Reactive pays you right after midnight UTC.` : "It is scheduled. Reactive pays it at the time set, with no one signing."}</p></>
                 ) : live.status === "Short" ? (
                   <><h2>Filed: paid when they top up</h2><p>{company}'s vault is short right now. Reactive pays you as soon as they add funds.</p></>
                 ) : (

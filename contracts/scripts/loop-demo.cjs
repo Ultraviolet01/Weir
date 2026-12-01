@@ -9,7 +9,9 @@ const dep = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "deployment.te
 const art = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "artifacts", "contracts", `${n}.sol`, `${n}.json`)));
 const provider = new ethers.JsonRpcProvider(process.env.UNICHAIN_SEPOLIA_RPC_URL || "https://sepolia.unichain.org", 1301);
 const usd = (n) => ethers.parseUnits(String(n), 6);
-const STATUS = ["None", "Queued", "Waiting", "Short", "Paid", "Rejected"];
+// The public RPC sits behind a load balancer: a node may not have a block yet. Retry reads a few times.
+const retry = async (fn, tries = 8) => { for (let i = 0; ; i++) { try { return await fn(); } catch (e) { if (i >= tries - 1) throw e; await new Promise((r) => setTimeout(r, 1500)); } } };
+const STATUS = ["None", "Queued", "Waiting", "Short", "Paid", "Rejected", "Scheduled"];
 
 async function main() {
   const owner = new ethers.Wallet(process.env.DEPLOYER_PRIVATE_KEY, provider);
@@ -25,7 +27,7 @@ async function main() {
     console.log("createVault", tx.hash, "vault", vaultAddr);
   }
   const vault = new ethers.Contract(vaultAddr, V, owner);
-  if (!(await vault.approved(vendor.address))) {
+  if (!(await retry(() => vault.approved(vendor.address)))) {
     const t = await vault.setPayee(vendor.address, true, "Northwind Hosting");
     await t.wait();
     console.log("setPayee", t.hash);
@@ -39,11 +41,11 @@ async function main() {
   const f = await vault.connect(vendor).fileInvoice(amount, process.env.REF || "INV-204 March hosting");
   const rc = await f.wait();
   const id = rc.logs.map((l) => { try { return vault.interface.parseLog(l); } catch { return null; } }).find((e) => e?.name === "InvoiceFiled").args.id;
-  console.log("fileInvoice", f.hash, "id", id.toString(), "status", STATUS[Number((await vault.getInvoice(id)).status)]);
+  console.log("fileInvoice", f.hash, "id", id.toString(), "status", STATUS[Number((await retry(() => vault.getInvoice(id))).status)]);
 
   const start = Date.now();
   for (;;) {
-    const st = STATUS[Number((await vault.getInvoice(id)).status)];
+    const st = STATUS[Number((await retry(() => vault.getInvoice(id))).status)];
     if (st !== "Queued") {
       console.log(`after ${Math.round((Date.now() - start) / 1000)} s: ${st}`);
       const logs = await provider.getLogs({ address: vaultAddr, fromBlock: rc.blockNumber, toBlock: "latest" });

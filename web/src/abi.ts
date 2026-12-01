@@ -1,11 +1,11 @@
 import { parseAbi } from "viem";
 
 /** Invoice.status in WeirVault. */
-export const STATUS = ["None", "Queued", "Waiting", "Short", "Paid", "Rejected"] as const;
+export const STATUS = ["None", "Queued", "Waiting", "Short", "Paid", "Rejected", "Scheduled"] as const;
 export type StatusName = (typeof STATUS)[number];
 
 /** Invoice.reason in WeirVault: why a bill is not paid alone. */
-export const REASON = ["None", "NotApproved", "OverLine", "OverDailyCap", "NoFunds", "Paused"] as const;
+export const REASON = ["None", "NotApproved", "OverLine", "OverDailyCap", "NoFunds", "Paused", "NotYet"] as const;
 export type ReasonName = (typeof REASON)[number];
 
 export const vaultAbi = parseAbi([
@@ -19,6 +19,9 @@ export const vaultAbi = parseAbi([
   "function spentToday() view returns (uint256)",
   "function balance() view returns (uint256)",
   "function createdBlock() view returns (uint256)",
+  "function reserve() view returns (uint256)",
+  "function payAfter(uint256) view returns (uint64)",
+  "function ownerOk(uint256) view returns (bool)",
   "function payees() view returns (address[])",
   "function payeeName(address) view returns (string)",
   "function approved(address) view returns (bool)",
@@ -30,6 +33,8 @@ export const vaultAbi = parseAbi([
   "function fileInvoice(uint128 amount, string ref) returns (uint256)",
   "function setPayee(address payee, bool ok, string name)",
   "function setLimits(uint256 line, uint256 dailyCap)",
+  "function setReserve(uint256 reserve)",
+  "function authorize(uint256 id, uint64 at)",
   "function release(uint256 id)",
   "function reject(uint256 id)",
   "function addSchedule(address payee, uint128 amount, uint32 everySeconds, uint64 firstDue, string label) returns (uint256)",
@@ -44,6 +49,8 @@ export const vaultAbi = parseAbi([
   "event InvoiceWaiting(uint256 indexed id, uint8 reason)",
   "event InvoicePaid(uint256 indexed id, address indexed payee, uint256 amount, bool byOwner)",
   "event InvoiceRejected(uint256 indexed id)",
+  "event InvoiceScheduled(uint256 indexed id, uint64 payAfter, bool byOwner, uint8 reason)",
+  "event ReserveSet(uint256 reserve)",
   "event SchedulePaid(uint256 indexed scheduleId, address indexed payee, uint256 amount, uint64 forDue)",
   "event ScheduleWaiting(uint256 indexed scheduleId, uint8 reason)",
   "event ScheduleSet(uint256 indexed scheduleId, address indexed payee, uint256 amount, uint32 everySeconds, uint64 firstDue, string label)",

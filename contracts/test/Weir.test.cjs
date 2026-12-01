@@ -59,6 +59,20 @@ describe("Weir on Reactive", function () {
     return delivered;
   }
 
+  // Reactive's clock: a Cron tick reaches react(), which calls runDue on every vault that is due.
+  async function runDue() {
+    const tick = { chainId, contractAddress: CRON_SOURCE, topic0: CRON_TOPIC, topic1: 0, topic2: 0, topic3: 0, data: "0x", blockNumber: 1, opCode: 1, blockHash: 0, txHash: 0, logIndex: 0 };
+    const rx = await asSystem((sg) => reactive.connect(sg).react(tick));
+    const rr = await rx.wait();
+    for (const l of rr.logs) {
+      if (l.address.toLowerCase() !== SYSTEM.toLowerCase()) continue;
+      const ev = system.interface.parseLog(l);
+      if (ev?.name !== "CallbackRequested") continue;
+      const payload = ev.args.payload.slice(0, 10) + ethers.zeroPadValue(reactive.target, 32).slice(2) + ev.args.payload.slice(74);
+      await relay(await proxy.sendTransaction({ to: ev.args.recipient, data: payload, gasLimit: ev.args.gasLimit }));
+    }
+  }
+
   beforeEach(async function () {
     [owner, vendor, stranger, proxy] = await ethers.getSigners();
     chainId = (await ethers.provider.getNetwork()).chainId;
@@ -114,11 +128,105 @@ describe("Weir on Reactive", function () {
     expect((await vault.getInvoice(0)).status).to.equal(4n);
   });
 
-  it("stops at the daily cap", async function () {
+  it("a bill blocked only by the daily cap pays itself after midnight UTC", async function () {
     for (let i = 0; i < 3; i++) await relay(await vault.connect(vendor).fileInvoice(usd(9), "INV-" + i));
     const third = await vault.getInvoice(2);
-    expect(third.status).to.equal(2n);
+    expect(third.status).to.equal(6n); // Scheduled
     expect(third.reason).to.equal(3n); // OverDailyCap
+    expect(await vault.ownerOk(2)).to.equal(false);
+    const before = await usdc.balanceOf(vendor.address);
+    await network.provider.send("evm_setNextBlockTimestamp", [Number(await vault.payAfter(2))]);
+    await network.provider.send("evm_mine");
+    await runDue();
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(9));
+    expect((await vault.getInvoice(2)).status).to.equal(4n); // Paid
+  });
+
+  it("a rolled-over bill goes back to the owner if the payee was removed meanwhile", async function () {
+    for (let i = 0; i < 3; i++) await relay(await vault.connect(vendor).fileInvoice(usd(9), "INV-" + i));
+    await vault.setPayee(vendor.address, false, "Northwind Hosting");
+    await network.provider.send("evm_setNextBlockTimestamp", [Number(await vault.payAfter(2))]);
+    await network.provider.send("evm_mine");
+    await runDue();
+    const inv = await vault.getInvoice(2);
+    expect(inv.status).to.equal(2n); // Waiting
+    expect(inv.reason).to.equal(1n); // NotApproved
+  });
+
+  it("keeps the reserve: an automatic payment that would dip into it waits for a top-up", async function () {
+    await vault.setReserve(usd(98));
+    await relay(await vault.connect(vendor).fileInvoice(usd(4), "INV-res"));
+    expect((await vault.getInvoice(0)).status).to.equal(3n); // Short: 100 - 4 < 98
+    const calls = await relay(await usdc.mint(vault.target, usd(2)));
+    expect(calls).to.include(vault.interface.getFunction("retryShort").selector);
+    expect((await vault.getInvoice(0)).status).to.equal(4n);
+    expect(await usdc.balanceOf(vault.target)).to.equal(usd(98));
+  });
+
+  it("pay this approved bill as soon as we can cover it and still keep the reserve", async function () {
+    await vault.setLimits(usd(1), usd(1000)); // a 9 bill is over the line
+    await vault.setReserve(usd(100));
+    await relay(await vault.connect(vendor).fileInvoice(usd(9), "INV-big"));
+    expect((await vault.getInvoice(0)).status).to.equal(2n); // Waiting: over the line
+    const tx = await vault.authorize(0, 0);
+    await relay(tx);
+    let inv = await vault.getInvoice(0);
+    expect(inv.status).to.equal(6n); // Scheduled
+    expect(inv.reason).to.equal(4n); // NoFunds: 100 held, 109 needed
+    expect(await reactive.short(vault.target)).to.equal(true);
+    // 5 more: 105 < 109, still waits, and Reactive keeps watching
+    await relay(await usdc.mint(vault.target, usd(5)));
+    expect((await vault.getInvoice(0)).status).to.equal(6n);
+    expect(await reactive.short(vault.target)).to.equal(true);
+    // 5 more: 110 >= 109, the deposit itself pays it
+    const before = await usdc.balanceOf(vendor.address);
+    await relay(await usdc.mint(vault.target, usd(5)));
+    expect((await vault.getInvoice(0)).status).to.equal(4n);
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(9));
+    expect(await usdc.balanceOf(vault.target)).to.equal(usd(101));
+  });
+
+  it("a bill scheduled for a date waits for it, then Reactive's clock pays it", async function () {
+    await vault.setLimits(usd(1), usd(1000));
+    await relay(await vault.connect(vendor).fileInvoice(usd(9), "INV-later"));
+    const at = (await ethers.provider.getBlock("latest")).timestamp + 3600;
+    await relay(await vault.authorize(0, at));
+    expect(await reactive.nextDue(vault.target)).to.equal(BigInt(at));
+    expect((await vault.getInvoice(0)).reason).to.equal(6n); // NotYet
+    await runDue(); // too early
+    expect((await vault.getInvoice(0)).status).to.equal(6n);
+    await network.provider.send("evm_setNextBlockTimestamp", [at]);
+    await network.provider.send("evm_mine");
+    const before = await usdc.balanceOf(vendor.address);
+    await runDue();
+    expect((await vault.getInvoice(0)).status).to.equal(4n);
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(9));
+    expect(await reactive.cronOn()).to.equal(false); // nothing left to wake for: the clock is dropped
+    expect(await reactive.pending()).to.equal(0n);
+  });
+
+  it("a scheduled bill is held while paused and wakes after unpause", async function () {
+    await vault.setLimits(usd(1), usd(1000));
+    await relay(await vault.connect(vendor).fileInvoice(usd(9), "INV-p"));
+    const at = (await ethers.provider.getBlock("latest")).timestamp + 100;
+    await relay(await vault.authorize(0, at));
+    await vault.setPaused(true);
+    await network.provider.send("evm_setNextBlockTimestamp", [at + 10]);
+    await network.provider.send("evm_mine");
+    await runDue();
+    let inv = await vault.getInvoice(0);
+    expect(inv.status).to.equal(6n);
+    expect(inv.reason).to.equal(5n); // Paused
+    await relay(await vault.setPaused(false)); // the vault announces its next wake time; Reactive hears it
+    expect((await vault.getInvoice(0)).reason).to.equal(6n); // NotYet again: time-based
+    await runDue();
+    expect((await vault.getInvoice(0)).status).to.equal(4n);
+  });
+
+  it("only the owner schedules, and only a waiting bill", async function () {
+    await relay(await vault.connect(vendor).fileInvoice(usd(4), "INV-ok"));
+    await expect(vault.connect(stranger).authorize(0, 0)).to.be.revertedWithCustomError(vault, "NotOwner");
+    await expect(vault.authorize(0, 0)).to.be.revertedWithCustomError(vault, "NotWaiting"); // already Paid
   });
 
   it("pays a short bill as soon as the vault is topped up", async function () {
@@ -133,9 +241,11 @@ describe("Weir on Reactive", function () {
 
   it("pays a recurring bill on Reactive's clock", async function () {
     const now = (await ethers.provider.getBlock("latest")).timestamp;
+    expect(await reactive.cronOn()).to.equal(false); // nothing due yet: no clock, no tick bills
     await relay(await vault.addSchedule(vendor.address, usd(3), 3600, now + 60, "Monthly hosting"));
     expect(await reactive.nextDue(vault.target)).to.equal(BigInt(now + 60));
-    await reactive.setCron(true);
+    expect(await reactive.cronOn()).to.equal(true); // a vault has something due: the clock is subscribed
+    expect(await reactive.pending()).to.equal(1n);
 
     await network.provider.send("evm_increaseTime", [120]);
     await network.provider.send("evm_mine");

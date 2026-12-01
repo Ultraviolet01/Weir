@@ -14,14 +14,17 @@ import {AbstractCallback} from "./reactive-lib/base/AbstractCallback.sol";
 ///  - An invoice under the line is queued. Reactive pays it.
 ///  - Anything over the line waits for the owner.
 ///  - Recurring bills are paid when due, on Reactive's clock, with no bot.
-///  - A bill short of cash is paid as soon as the vault is topped up.
-/// Every payment, automatic or not, stays under the daily cap.
+///  - The owner can keep a reserve: an automatic payment must leave it untouched.
+///  - A bill short of cash (or of cash plus reserve) is paid as soon as the vault is topped up.
+///  - The owner can schedule a waiting bill: "on this date", or "as soon as we can cover it".
+///  - A bill blocked only by the daily cap is paid after midnight UTC, with no one signing.
+/// Every automatic payment stays under the daily cap.
 contract WeirVault is AbstractCallback, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    enum Status { None, Queued, Waiting, Short, Paid, Rejected }
+    enum Status { None, Queued, Waiting, Short, Paid, Rejected, Scheduled }
 
-    enum Reason { None, NotApproved, OverLine, OverDailyCap, NoFunds, Paused }
+    enum Reason { None, NotApproved, OverLine, OverDailyCap, NoFunds, Paused, NotYet }
 
     struct Invoice {
         address payee;
@@ -52,6 +55,15 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     /// Most that may leave the vault automatically in one UTC day.
     uint256 public dailyCap;
     mapping(uint256 => uint256) public spentOnDay;
+    /// Cash that automatic payments must leave in the vault.
+    uint256 public reserve;
+    /// For a Scheduled invoice: the earliest time Reactive may pay it.
+    mapping(uint256 => uint64) public payAfter;
+    /// True when the owner scheduled it (it skips the approved-payee and line checks); false when the daily cap rolled it over.
+    mapping(uint256 => bool) public ownerOk;
+    uint256[] internal _scheduled;
+    mapping(uint256 => bool) internal _listed;
+    uint256 internal constant MAX_PER_CALL = 8;
 
     mapping(address => string) public payeeName;
     mapping(address => bool) public approved;
@@ -74,6 +86,8 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     event InvoiceWaiting(uint256 indexed id, Reason reason);
     event InvoicePaid(uint256 indexed id, address indexed payee, uint256 amount, bool byOwner);
     event InvoiceRejected(uint256 indexed id);
+    event InvoiceScheduled(uint256 indexed id, uint64 payAfter, bool byOwner, Reason reason);
+    event ReserveSet(uint256 reserve);
     event SchedulePaid(uint256 indexed scheduleId, address indexed payee, uint256 amount, uint64 forDue);
     event ScheduleWaiting(uint256 indexed scheduleId, Reason reason);
     event ScheduleSet(uint256 indexed scheduleId, address indexed payee, uint256 amount, uint32 everySeconds, uint64 firstDue, string label);
@@ -145,30 +159,46 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
         for (uint256 i; i < ids.length; i++) {
             if (_invoices[ids[i]].status == Status.Short) _tryPay(ids[i]);
         }
+        _compact();
+        uint256 tries;
+        for (uint256 i; i < _scheduled.length && tries < MAX_PER_CALL; i++) {
+            uint256 id = _scheduled[i];
+            if (_invoices[id].reason == Reason.NoFunds && payAfter[id] <= block.timestamp) {
+                _payScheduled(id);
+                tries++;
+            }
+        }
     }
 
-    /// @notice Reactive's clock says a recurring bill is due: pay every due one.
+    /// @notice Reactive's clock says something is due: pay every due recurring bill and every
+    /// scheduled invoice whose time has come (a date arrived, or a new UTC day began).
     function runDue(address sender) external onlyServiceProvider onlyCallbackSender(sender) nonReentrant {
-        uint64 next = type(uint64).max;
         for (uint256 i; i < _schedules.length; i++) {
             Schedule storage s = _schedules[i];
-            if (!s.active) continue;
-            if (s.nextDue <= block.timestamp) {
-                Reason r = _gate(s.payee, s.amount);
-                if (r == Reason.None) r = _capAndCash(s.amount);
-                if (r == Reason.None) {
-                    uint64 due = s.nextDue;
-                    s.nextDue = due + s.everySeconds;
-                    _spend(s.amount);
-                    token.safeTransfer(s.payee, s.amount);
-                    emit SchedulePaid(i, s.payee, s.amount, due);
-                } else {
-                    emit ScheduleWaiting(i, r);
-                }
+            if (!s.active || s.nextDue > block.timestamp) continue;
+            Reason r = _gate(s.payee, s.amount);
+            if (r == Reason.None) r = _capAndCash(s.amount);
+            if (r == Reason.None) {
+                uint64 due = s.nextDue;
+                s.nextDue = due + s.everySeconds;
+                _spend(s.amount);
+                token.safeTransfer(s.payee, s.amount);
+                emit SchedulePaid(i, s.payee, s.amount, due);
+            } else {
+                emit ScheduleWaiting(i, r);
             }
-            if (s.nextDue < next) next = s.nextDue;
         }
-        if (next != type(uint64).max) emit NextDue(next);
+        _compact();
+        uint256 tries;
+        for (uint256 i; i < _scheduled.length && tries < MAX_PER_CALL; i++) {
+            uint256 id = _scheduled[i];
+            Reason w = _invoices[id].reason;
+            if ((w == Reason.NotYet || w == Reason.OverDailyCap) && payAfter[id] <= block.timestamp) {
+                _payScheduled(id);
+                tries++;
+            }
+        }
+        emit NextDue(_nextWake());
     }
 
     // ------------------------------------------------------------ owner
@@ -194,11 +224,27 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     /// approved list, but never pays more than the vault holds.
     function release(uint256 id) external onlyOwner nonReentrant {
         Invoice storage v = _invoices[id];
-        if (v.status != Status.Waiting && v.status != Status.Short && v.status != Status.Queued) revert NotWaiting();
+        if (v.status != Status.Waiting && v.status != Status.Short && v.status != Status.Queued && v.status != Status.Scheduled) revert NotWaiting();
         v.status = Status.Paid;
         v.reason = Reason.None;
         token.safeTransfer(v.payee, v.amount);
         emit InvoicePaid(id, v.payee, v.amount, true);
+    }
+
+    /// @notice Schedule a waiting bill. `at` is the earliest time to pay it, or 0 for "as soon as the
+    /// vault can cover it and still keep the reserve". Reactive does the rest: your say-so skips the
+    /// line and the approved list, but the daily cap, the cash and the reserve still apply.
+    function authorize(uint256 id, uint64 at) external onlyOwner nonReentrant {
+        Invoice storage v = _invoices[id];
+        if (v.status != Status.Waiting && v.status != Status.Short) revert NotWaiting();
+        bool later = at > block.timestamp;
+        _schedule(id, later ? at : uint64(block.timestamp), true, later ? Reason.NotYet : Reason.None);
+        if (!later) _payScheduled(id);
+    }
+
+    function setReserve(uint256 reserve_) external onlyOwner {
+        reserve = reserve_;
+        emit ReserveSet(reserve_);
     }
 
     function reject(uint256 id) external onlyOwner {
@@ -218,18 +264,26 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
         sid = _schedules.length;
         _schedules.push(Schedule(payee, amount, firstDue, everySeconds, true, label));
         emit ScheduleSet(sid, payee, amount, everySeconds, firstDue, label);
-        emit NextDue(_earliestDue());
+        emit NextDue(_nextWake());
     }
 
     function stopSchedule(uint256 sid) external onlyOwner {
         _schedules[sid].active = false;
         emit ScheduleStopped(sid);
-        emit NextDue(_earliestDue());
+        emit NextDue(_nextWake());
     }
 
     function setPaused(bool p) external onlyOwner {
         paused = p;
         emit Paused(p);
+        if (!p) {
+            // Scheduled bills that were held by the pause become time-based again.
+            for (uint256 i; i < _scheduled.length; i++) {
+                Invoice storage v = _invoices[_scheduled[i]];
+                if (v.status == Status.Scheduled && v.reason == Reason.Paused) v.reason = Reason.NotYet;
+            }
+            emit NextDue(_nextWake());
+        }
     }
 
     function withdraw(address to, uint256 amount) external onlyOwner nonReentrant {
@@ -292,7 +346,7 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
 
     function _capAndCash(uint256 amount) internal view returns (Reason) {
         if (spentToday() + amount > dailyCap) return Reason.OverDailyCap;
-        if (balance() < amount) return Reason.NoFunds;
+        if (balance() < amount + reserve) return Reason.NoFunds;
         return Reason.None;
     }
 
@@ -310,10 +364,68 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
             v.status = Status.Short;
             v.reason = r;
             _short.push(id);
-            emit ShortBy(id, v.amount - balance());
+            emit ShortBy(id, v.amount + reserve - balance());
+        } else if (r == Reason.OverDailyCap) {
+            // Only today's cap stands in the way: pay it after midnight UTC, no one needs to sign.
+            _schedule(id, _nextDay(), false, r);
         } else {
             _wait(id, r);
         }
+    }
+
+    function _nextDay() internal view returns (uint64) {
+        return uint64((block.timestamp / 1 days + 1) * 1 days);
+    }
+
+    function _schedule(uint256 id, uint64 at, bool byOwner, Reason r) internal {
+        Invoice storage v = _invoices[id];
+        v.status = Status.Scheduled;
+        v.reason = r;
+        payAfter[id] = at;
+        ownerOk[id] = byOwner;
+        if (!_listed[id]) {
+            _listed[id] = true;
+            _scheduled.push(id);
+        }
+        emit InvoiceScheduled(id, at, byOwner, r);
+        emit NextDue(_nextWake());
+    }
+
+    /// Pay a scheduled invoice if its time has come and every check passes; otherwise say why it still waits.
+    function _payScheduled(uint256 id) internal {
+        Invoice storage v = _invoices[id];
+        if (v.status != Status.Scheduled || payAfter[id] > block.timestamp) return;
+        Reason r = paused ? Reason.Paused : Reason.None;
+        if (r == Reason.None && !ownerOk[id]) r = _gate(v.payee, v.amount);
+        if (r == Reason.None) r = _capAndCash(v.amount);
+        if (r == Reason.None) {
+            v.status = Status.Paid;
+            v.reason = Reason.None;
+            _spend(v.amount);
+            token.safeTransfer(v.payee, v.amount);
+            emit InvoicePaid(id, v.payee, v.amount, false);
+        } else if (r == Reason.NoFunds) {
+            v.reason = r;
+            emit ShortBy(id, v.amount + reserve - balance());
+        } else if (r == Reason.OverDailyCap) {
+            v.reason = r;
+            payAfter[id] = _nextDay();
+        } else if (r == Reason.Paused || ownerOk[id]) {
+            v.reason = r;
+        } else {
+            _wait(id, r); // a rolled-over bill that no longer passes (payee removed, over the line): the owner decides
+        }
+    }
+
+    /// Drop invoices that are no longer scheduled from the list.
+    function _compact() internal {
+        uint256 w;
+        for (uint256 i; i < _scheduled.length; i++) {
+            uint256 id = _scheduled[i];
+            if (_invoices[id].status == Status.Scheduled) _scheduled[w++] = id;
+            else _listed[id] = false;
+        }
+        while (_scheduled.length > w) _scheduled.pop();
     }
 
     function _wait(uint256 id, Reason r) internal {
@@ -326,10 +438,18 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
         spentOnDay[block.timestamp / 1 days] += amount;
     }
 
-    function _earliestDue() internal view returns (uint64 next) {
+    /// The earliest moment Reactive's clock needs to wake this vault: a recurring bill, a scheduled date,
+    /// or the next UTC day for a bill the cap held back. Bills waiting on cash or a pause wake on their own
+    /// triggers (a deposit, an unpause), so they do not set a time. 0 means nothing is time-based.
+    function _nextWake() internal view returns (uint64 next) {
         next = type(uint64).max;
         for (uint256 i; i < _schedules.length; i++) {
             if (_schedules[i].active && _schedules[i].nextDue < next) next = _schedules[i].nextDue;
+        }
+        for (uint256 i; i < _scheduled.length; i++) {
+            uint256 id = _scheduled[i];
+            Reason w = _invoices[id].reason;
+            if (_invoices[id].status == Status.Scheduled && (w == Reason.NotYet || w == Reason.OverDailyCap) && payAfter[id] < next) next = payAfter[id];
         }
         if (next == type(uint64).max) next = 0;
     }

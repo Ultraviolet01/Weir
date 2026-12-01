@@ -52,7 +52,7 @@ export default function Landing() {
         <div className="three">
           <div><div className="n">1</div><h3>Set the line</h3><p>Create your vault, approve your vendors and set what one payment and one day may be. Only your wallet can change them.</p></div>
           <div><div className="n">2</div><h3>Reactive pays on time</h3><p>A vendor files an invoice. Reactive Network sees the event and calls your vault back to pay it, checked again on the way. Recurring bills run on Reactive's clock.</p></div>
-          <div><div className="n">3</div><h3>You sign the rest</h3><p>A bill over your line or past the day's cap waits for you, with the reason attached. A new wallet "for the same vendor" cannot even file until you approve it. Short of cash? It pays itself when you top up.</p></div>
+          <div><div className="n">3</div><h3>You sign the rest</h3><p>A bill over your line waits for you, with the reason attached: pay it, or tell Reactive "pay it on Friday" or "pay it as soon as we can cover it and keep our reserve". Past the daily cap or short of cash, it pays itself later, no one signing.</p></div>
         </div>
       </section>
 

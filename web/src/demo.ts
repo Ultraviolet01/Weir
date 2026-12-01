@@ -15,9 +15,10 @@ export function demoData(now = Math.floor(Date.now() / 1000)): VaultData {
   ];
   const name = (a: Address) => payees.find((p) => p.address === a)?.name ?? "";
   const inv = (id: number, payee: Address, amount: number, ago: number, status: InvoiceView["status"], reason: InvoiceView["reason"], ref: string): InvoiceView =>
-    ({ id: BigInt(id), payee, payeeName: name(payee), amount: U(amount), filedAt: now - ago, status, reason, ref });
+    ({ id: BigInt(id), payee, payeeName: name(payee), amount: U(amount), filedAt: now - ago, status, reason, ref, payAfter: 0, ownerScheduled: false });
   const invoices = [
-    inv(4, northwind, 9, 600, "Waiting", "OverDailyCap", "INV-0091 extra servers"),
+    { ...inv(5, atlas, 30, 1800, "Scheduled", "NotYet", "INV-77 annual licence"), payAfter: now + 3 * 86400, ownerScheduled: true },
+    { ...inv(4, northwind, 9, 600, "Scheduled", "OverDailyCap", "INV-0091 extra servers"), payAfter: (Math.floor(now / 86400) + 1) * 86400 },
     inv(3, atlas, 15, 3600, "Waiting", "OverLine", "Q4 retainer"),
     inv(2, northwind, 4, 7200, "Paid", "None", "INV-204 March hosting"),
     inv(1, cleaner, 2, 86400, "Paid", "None", "Weekly clean"),
@@ -29,7 +30,8 @@ export function demoData(now = Math.floor(Date.now() / 1000)): VaultData {
   let n = 100;
   const ev = (kind: string, ago: number, args: Record<string, unknown>): VaultEvent => ({ kind, block: BigInt(1000 - n), tx: H(n++), logIndex: 0, time: now - ago, args });
   const events = [
-    ev("InvoiceWaiting", 600, { id: 4n, reason: 3 }),
+    ev("InvoiceScheduled", 1700, { id: 5n, payAfter: BigInt(now + 3 * 86400), byOwner: true, reason: 6 }),
+    ev("InvoiceScheduled", 600, { id: 4n, payAfter: BigInt((Math.floor(now / 86400) + 1) * 86400), byOwner: false, reason: 3 }),
     ev("InvoiceFiled", 600, { id: 4n, payee: northwind, amount: U(9), ref: "INV-0091 extra servers" }),
     ev("InvoiceWaiting", 3600, { id: 3n, reason: 2 }),
     ev("InvoiceFiled", 3600, { id: 3n, payee: atlas, amount: U(15), ref: "Q4 retainer" }),
@@ -40,7 +42,7 @@ export function demoData(now = Math.floor(Date.now() / 1000)): VaultData {
   ];
   return {
     live: false, vault: A(0xfee), name: "Acme Studio (demo)", owner: A(0x1001), token: A(0x7007), paused: false,
-    balance: U(212.5), gas: 1_800_000_000_000_000n, line: U(10), dailyCap: U(40), spentToday: U(4),
+    balance: U(212.5), gas: 1_800_000_000_000_000n, line: U(10), dailyCap: U(40), reserve: U(50), spentToday: U(4),
     payees, invoices, schedules, events, readAt: Date.now(),
   };
 }

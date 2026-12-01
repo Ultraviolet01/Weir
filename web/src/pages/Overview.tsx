@@ -107,8 +107,10 @@ export default function Overview() {
             <ul className="kv">
               <li><span>Your line</span><span>{money(data.line)} a payment</span></li>
               <li><span>Per day</span><span>{num(data.spentToday)} of {money(data.dailyCap)} used</span></li>
+              <li><span>Kept in reserve</span><span>{data.reserve > 0n ? money(data.reserve) : "None set"}</span></li>
               <li><span>Paid without you</span><span>Approved payees only</span></li>
               <li><span>Short of cash</span><span>Paid on the next top-up</span></li>
+              <li><span>Past the daily cap</span><span>Paid after midnight UTC</span></li>
             </ul>
           </Card>
         </div>
@@ -137,7 +139,7 @@ interface Need { key: string; title: string; right: string; sub: string; href: s
 function needs(d: VaultData): Need[] {
   const out: Need[] = waiting(d).map((v) => ({
     key: `i${v.id}`, title: payeeLabel(v), right: money(v.amount),
-    sub: v.status === "Short" ? "Short of cash: Reactive pays it when you top up" : REASON_TEXT[v.reason] || "Waits for you",
+    sub: v.status === "Short" ? "Short of cash (and reserve): Reactive pays it when you top up" : REASON_TEXT[v.reason] || "Waits for you",
     href: href("invoices"),
   }));
   if (d.live && d.payees.length === 0) out.push({ key: "payees", title: "Approve your first vendor", right: "Step 1", sub: "Only approved vendors under your line are paid without you.", href: href("payees") });

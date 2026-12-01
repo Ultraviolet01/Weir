@@ -44,6 +44,7 @@ export const REASON_TEXT: Record<ReasonName, string> = {
   OverDailyCap: "Over today's cap",
   NoFunds: "Not enough in the vault",
   Paused: "Payments are paused",
+  NotYet: "Waiting for its date",
 };
 
 export const STATUS_TEXT: Record<StatusName, { label: string; tone: Tone }> = {
@@ -53,7 +54,20 @@ export const STATUS_TEXT: Record<StatusName, { label: string; tone: Tone }> = {
   Short: { label: "Pays on top-up", tone: "warn" },
   Paid: { label: "Paid", tone: "good" },
   Rejected: { label: "Rejected", tone: "bad" },
+  Scheduled: { label: "Scheduled", tone: "ok" },
 };
+
+/** What a scheduled invoice is waiting for, in plain words. */
+export function scheduledNote(v: { reason: ReasonName; payAfter: number; ownerScheduled: boolean }): string {
+  const when = (u: number) => new Date(u * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  switch (v.reason) {
+    case "NotYet": return `Reactive pays it on ${when(v.payAfter)}`;
+    case "OverDailyCap": return `Today's cap is used: Reactive pays it after midnight UTC (${when(v.payAfter)})`;
+    case "NoFunds": return "Reactive pays it as soon as the vault can cover it and keep the reserve";
+    case "Paused": return "Held while payments are paused";
+    default: return v.ownerScheduled ? "Reactive pays it as soon as the checks pass" : "Reactive pays it when the checks pass";
+  }
+}
 
 export function payeeLabel(v: { payee: string; payeeName: string }): string {
   return v.payeeName || shortAddr(v.payee);
@@ -101,6 +115,8 @@ export function describe(e: VaultEvent, d: Pick<VaultData, "payees" | "invoices"
     case "InvoicePaid": return a.byOwner ? `You paid ${who(a.payee)} ${money(a.amount as bigint)}` : `Reactive paid ${who(a.payee)} ${money(a.amount as bigint)}`;
     case "InvoiceWaiting": return `Invoice #${a.id} waits for you: ${REASON_TEXT[REASONS[Number(a.reason)]] || "check it"}`;
     case "ShortBy": return `Invoice #${a.id} is short by ${money(a.amount as bigint)}: Reactive pays it on the next top-up`;
+    case "InvoiceScheduled": return a.byOwner ? `You scheduled invoice #${a.id}: ${Number(a.reason) === 6 ? `Reactive pays it on ${new Date(Number(a.payAfter) * 1000).toLocaleString("en-GB")}` : "Reactive pays it as soon as the vault can cover it"}` : `Invoice #${a.id} hit today's cap: Reactive pays it after midnight UTC`;
+    case "ReserveSet": return `Reserve set to ${money(a.reserve as bigint)}`;
     case "InvoiceRejected": { const v = inv(a.id); return `You rejected invoice #${a.id}${v ? ` from ${payeeLabel(v)}` : ""}`; }
     case "SchedulePaid": return `Reactive paid ${who(a.payee)} ${money(a.amount as bigint)} (recurring)`;
     case "ScheduleWaiting": return `A recurring bill could not run: ${REASON_TEXT[REASONS[Number(a.reason)]] || "check it"}`;
@@ -115,7 +131,7 @@ export function describe(e: VaultEvent, d: Pick<VaultData, "payees" | "invoices"
   }
 }
 
-const REASONS: ReasonName[] = ["None", "NotApproved", "OverLine", "OverDailyCap", "NoFunds", "Paused"];
+const REASONS: ReasonName[] = ["None", "NotApproved", "OverLine", "OverDailyCap", "NoFunds", "Paused", "NotYet"];
 
 export function toCsv(d: VaultData): string {
   const rows = [["time", "block", "event", "description", "tx"]];

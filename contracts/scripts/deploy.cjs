@@ -1,7 +1,7 @@
 // Deploys Weir across both chains and wires them together:
 //   1. WeirReactive on Reactive Lasna (funded with lREACT to pay for reactive transactions)
 //   2. WeirFactory on Unichain Sepolia, pointing at that reactive contract
-//   3. WeirReactive.watchFactory(factory) and setCron(true) on Lasna
+//   3. WeirReactive.watchFactory(factory) on Lasna (the clock subscribes itself when a vault has something due)
 // Usage: DEPLOYER_PRIVATE_KEY=0x… node scripts/deploy.cjs   (run `npm run build` first)
 const { ethers } = require("ethers");
 const fs = require("fs");
@@ -27,7 +27,7 @@ async function main() {
   // Lasna refuses a zero priority fee: send every Lasna transaction with a small tip.
   const fee = await rnk.provider.getFeeData();
   const tip = ethers.parseUnits("1", "gwei");
-  const lasnaFees = { maxPriorityFeePerGas: tip, maxFeePerGas: (fee.maxFeePerGas ?? fee.gasPrice ?? tip) * 2n + tip };
+  const lasnaFees = { maxPriorityFeePerGas: tip, maxFeePerGas: (fee.gasPrice ?? tip) * 3n / 2n + tip };
 
   const R = art("WeirReactive");
   const reactive = await new ethers.ContractFactory(R.abi, R.bytecode, rnk).deploy(UNICHAIN_SEPOLIA.chainId, USDC, { value: REACTIVE_FUND, ...lasnaFees });
@@ -43,10 +43,6 @@ async function main() {
   const w = await reactive.watchFactory(factory.target, lasnaFees);
   await w.wait();
   console.log("watchFactory tx", w.hash);
-  const c = await reactive.setCron(true, lasnaFees);
-  await c.wait();
-  console.log("setCron(true) tx", c.hash);
-
   const out = { network: "testnet", reactive: reactive.target, factory: factory.target, factoryBlock, usdc: USDC, callbackProxy: CALLBACK_PROXY };
   fs.writeFileSync(path.join(__dirname, "..", "deployment.testnet.json"), JSON.stringify(out, null, 2) + "\n");
   console.log("wrote contracts/deployment.testnet.json");

@@ -13,13 +13,14 @@ type RawSchedule = { payee: Address; amount: bigint; nextDue: bigint; everySecon
 
 /** Read everything the dashboard shows about one vault. */
 export async function readVault(vault: Address): Promise<VaultData> {
-  const [owner, token, paused, balance, line, dailyCap, spentToday, payeeList, invoiceCount, scheduleCount, gas] = await Promise.all([
+  const [owner, token, paused, balance, line, dailyCap, reserve, spentToday, payeeList, invoiceCount, scheduleCount, gas] = await Promise.all([
     read<Address>(vault, "owner"),
     read<Address>(vault, "token"),
     read<boolean>(vault, "paused"),
     read<bigint>(vault, "balance"),
     read<bigint>(vault, "line"),
     read<bigint>(vault, "dailyCap"),
+    read<bigint>(vault, "reserve"),
     read<bigint>(vault, "spentToday"),
     read<readonly Address[]>(vault, "payees"),
     read<bigint>(vault, "invoiceCount"),
@@ -38,9 +39,13 @@ export async function readVault(vault: Address): Promise<VaultData> {
   const invoices: InvoiceView[] = await Promise.all(
     Array.from({ length: Number(invoiceCount) }, async (_, i) => {
       const v = await read<RawInvoice>(vault, "getInvoice", [BigInt(i)]);
+      const status = STATUS[v.status] ?? "None";
+      const [after, byOwner] = status === "Scheduled"
+        ? await Promise.all([read<bigint>(vault, "payAfter", [BigInt(i)]), read<boolean>(vault, "ownerOk", [BigInt(i)])])
+        : [0n, false];
       return {
         id: BigInt(i), payee: v.payee, payeeName: nameOf(v.payee), amount: v.amount, filedAt: Number(v.filedAt),
-        status: STATUS[v.status] ?? "None", reason: REASON[v.reason] ?? "None", ref: v.ref,
+        status, reason: REASON[v.reason] ?? "None", ref: v.ref, payAfter: Number(after), ownerScheduled: byOwner,
       };
     }),
   );
@@ -69,7 +74,7 @@ export async function readVault(vault: Address): Promise<VaultData> {
   } catch { /* history is a bonus: the views above are the truth */ }
 
   return {
-    live: true, vault, name, owner, token, paused, balance, gas, line, dailyCap, spentToday,
+    live: true, vault, name, owner, token, paused, balance, gas, line, dailyCap, reserve, spentToday,
     payees, invoices, schedules, events, readAt: Date.now(),
   };
 }
@@ -150,6 +155,8 @@ export type OwnerCall =
   | { fn: "release" | "reject" | "stopSchedule"; args: [bigint] }
   | { fn: "setPayee"; args: [Address, boolean, string] }
   | { fn: "setLimits"; args: [bigint, bigint] }
+  | { fn: "setReserve"; args: [bigint] }
+  | { fn: "authorize"; args: [bigint, bigint] }
   | { fn: "addSchedule"; args: [Address, bigint, number, bigint, string] }
   | { fn: "setPaused"; args: [boolean] }
   | { fn: "withdraw" | "withdrawGas"; args: [Address, bigint] };

@@ -10,6 +10,10 @@ export interface InvoiceView {
   status: StatusName;
   reason: ReasonName;
   ref: string;
+  /** For a scheduled invoice: the earliest time Reactive may pay it (unix seconds). 0 otherwise. */
+  payAfter: number;
+  /** True when the owner scheduled it; false when the daily cap rolled it over. */
+  ownerScheduled: boolean;
 }
 
 export interface ScheduleView {
@@ -50,6 +54,8 @@ export interface VaultData {
   gas: bigint;
   line: bigint;
   dailyCap: bigint;
+  /** Cash automatic payments must leave in the vault. */
+  reserve: bigint;
   spentToday: bigint;
   payees: Payee[];
   invoices: InvoiceView[];

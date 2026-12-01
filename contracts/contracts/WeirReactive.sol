@@ -10,8 +10,10 @@ import {AbstractReactive} from "./reactive-lib/base/AbstractReactive.sol";
 ///  - InvoiceQueued on a vault: call the vault back to pay it.
 ///  - ShortBy on a vault: remember it is short; when the token's Transfer
 ///    into that vault arrives, call back to retry.
-///  - NextDue on a vault: remember when its next recurring bill is due; on
-///    Reactive's Cron tick, call back to pay every vault whose bill is due.
+///  - NextDue on a vault: remember when it next needs the clock (a recurring bill, a
+///    scheduled date, a bill the daily cap held back). Reactive's Cron tick is
+///    subscribed only while some vault has something due, because every tick is billed
+///    whether or not anything is due; each tick calls back every vault that is due.
 contract WeirReactive is AbstractReactive {
     uint256 internal constant VAULT_CREATED = uint256(keccak256("VaultCreated(address,address,string)"));
     uint256 internal constant INVOICE_QUEUED = uint256(keccak256("InvoiceQueued(uint256,address,uint256)"));
@@ -27,6 +29,8 @@ contract WeirReactive is AbstractReactive {
     uint256 public constant MAX_PER_TICK = 10;
 
     address public owner;
+    /// How many vaults currently have a time set in nextDue.
+    uint256 public pending;
     uint256 public immutable destChainId;
     address public immutable token;
     address public factory;
@@ -42,7 +46,7 @@ contract WeirReactive is AbstractReactive {
     event PayRequested(address indexed vault, uint256 indexed invoiceId);
     event RetryRequested(address indexed vault);
     event DueRequested(address indexed vault, uint64 due);
-    event CronSet(bool on);
+    event CronSet(bool on, uint256 pending);
 
     error NotOwner();
     error AlreadySet();
@@ -65,15 +69,6 @@ contract WeirReactive is AbstractReactive {
         if (factory != address(0)) revert AlreadySet();
         factory = factory_;
         SYSTEM.subscribe(destChainId, factory_, VAULT_CREATED, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
-    }
-
-    /// @notice Start or stop the clock that pays recurring bills.
-    function setCron(bool on) external onlyOwner {
-        if (on == cronOn) return;
-        cronOn = on;
-        if (on) SYSTEM.subscribe(block.chainid, CRON_SOURCE, CRON_TOPIC, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
-        else SYSTEM.unsubscribe(block.chainid, CRON_SOURCE, CRON_TOPIC, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
-        emit CronSet(on);
     }
 
     function coverDebt() external {
@@ -122,7 +117,16 @@ contract WeirReactive is AbstractReactive {
         } else if (t0 == SHORT_BY) {
             short[src] = true;
         } else if (t0 == NEXT_DUE) {
-            nextDue[src] = abi.decode(log_.data, (uint64));
+            uint64 at = abi.decode(log_.data, (uint64));
+            uint64 was = nextDue[src];
+            nextDue[src] = at;
+            if (was == 0 && at != 0) {
+                pending++;
+                _cron(true);
+            } else if (was != 0 && at == 0) {
+                pending--;
+                if (pending == 0) _cron(false);
+            }
         }
     }
 
@@ -151,12 +155,23 @@ contract WeirReactive is AbstractReactive {
             uint64 due = nextDue[v];
             if (due != 0 && due <= block.timestamp) {
                 nextDue[v] = 0; // the vault announces the next one when it runs
+                pending--;
                 _callback(v, abi.encodeWithSignature("runDue(address)", address(0)));
                 emit DueRequested(v, due);
                 sent++;
                 _cursor = i + 1;
             }
         }
+        if (pending == 0) _cron(false);
+    }
+
+    /// Subscribe to, or drop, Reactive's Cron100 tick (about every 2 minutes).
+    function _cron(bool on) internal {
+        if (on == cronOn) return;
+        cronOn = on;
+        if (on) SYSTEM.subscribe(block.chainid, CRON_SOURCE, CRON_TOPIC, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
+        else SYSTEM.unsubscribe(block.chainid, CRON_SOURCE, CRON_TOPIC, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
+        emit CronSet(on, pending);
     }
 
     function _callback(address vault, bytes memory payload) internal {
