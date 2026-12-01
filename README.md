@@ -6,7 +6,7 @@ Not every vendor will file through the link: some send a PDF or a photo. The own
 
 - Site: https://tryweir.vercel.app
 - Buildathon: Reactive Omni Buildathon, track **Set It and Forget It**
-- Demo video (2 min 44 s): [`docs/weir-demo.mp4`](docs/weir-demo.mp4)
+- Demo video (2 min 50 s): [`docs/weir-demo.mp4`](docs/weir-demo.mp4)
 - Evidence: every transaction of a live end-to-end run, origin event to callback: [`docs/EVIDENCE.md`](docs/EVIDENCE.md)
 
 ## How it works
@@ -121,13 +121,13 @@ You need one key funded on two chains:
 
 | Origin event (Unichain Sepolia) | Reaction (Reactive Lasna) | Callback (Unichain Sepolia) |
 |---|---|---|
-| `createVault`: `0xfc57dce94ea3a0597cd4762341b505ff61c9d09c3fa54c14bf50f3fe613fc75f` | `Watching`: `0xf66c6631969cf623e33a00ecb8c0f65a9a48c153a64ab8097164c05bac3bac82` | |
-| `fileInvoice` (`InvoiceQueued`): `0x46b5ec8d2d8461691786803c46031f10688c5d216efa24904ca7c83b2d57b777` | `PayRequested`: `0x5f1447117023b60302823a79e39a5007d7d3e3770125c13c994dda72a03cac7f` | `settle()`: `0xf8a9766d4845da1e7e798e050b94c0618183b99cc61232ff128bffb8c9292951` |
-| `fileMany` of two scanned invoices (`InvoiceQueued` x2): `0xdc01537c7547b844a031346c6b30576d6ea54706d8ffded769802cb80c82ef78` | `PayRequested`: `0x304932b362b053ff3895ef2fbde721891e0d40a417fc657fec66a0aef7ce10c7` | `settle()`: `0x044a4e3bcedd47cc4098f6c8527913a71374d13e3addd0f7c9777cbef1b9b5b5` |
-| USDC deposit (`Transfer`): `0xc2f00aec2b0381643f55838d0a292d1ab1ef8228d72b5c0721167a3ab2d4365f` | `RetryRequested`: `0x623283aabade4e63d34916a17aa932264988a15eab1e1f1ee5a19f9fc25b1e5a` | `retryShort()`: `0xf60151c5b3cc88edaf018337a802f5967d148422ca48e8cf795971ec615ee2d2` |
-| `authorize` / `addSchedule` (`NextDue`): `0x8e8322c6ba0855734caf055b943cd502a0ab043a168f09973f43e98a0c35eebe` | Cron tick, `DueRequested`: `0xb2da33ae3421c1e666228664e4d153addceec06cb89e4dc9fd83342cc71d7182` | `runDue()`: `0xb6b04a15129fddddb05cea634166207f7a4fc206a35af25216c13bc0a30a33ec` |
+| `createVault`: `0x55e5fb351d4422d8afc83df58848656fb1d4a6e43105375fc53e47e2a3abf3d7` | `Watching`: `0xdc5a0c5a62a602787a420043785cc69627ffc8a17f0beb4a0ad6f86dc2124c5d` | |
+| `fileInvoice` (`InvoiceQueued`): `0xe608b28c513df50c9f3b254583b0c43b9add35b44dc76e1bbd5ebabfbdf5f0a2` | `PayRequested`: `0x923c31c4f84d6bef4973a13bdbf446c804107b675b04be29b4a058fbe9827bb0` | `settle()`: `0x26a23292e6ad4e04af01ec02f0527c20590e060ee87317c86da9d7d51e4cfe8d` |
+| `fileMany` of two scanned invoices (`InvoiceQueued` x2): `0xd9494714ede67edeb5595d9644e8a96716e5c84d06888d168f9e3346177d2e9b` | `PayRequested`: `0x8858f434b6d4361ab84211b3ca1267e215f4ad6ff7bc84dc80272d30b71d3d4f` | `settle()`: `0x7a240248d7cfcf15fb548122092b569147eec8eed5889179d432e1617cda809c` |
+| USDC deposit (`Transfer`): `0xd5c12232a89df8665f0d2537e18ff25d04f2145a311ada93f6b1e5f67e69a700` | `RetryRequested`: `0x23d4614b35b37ded514bb98ac23f47b2c91b9dfe0a2a1808bb62b667cf368831` | `retryShort()`: `0x5071a3b1d98e085d698e953986173ca92bc4cca8b7d794c32bf026bfe30ed644` |
+| `authorize` / `addSchedule` (`NextDue`): `0xa3ffbcb2c5ffb7e5fc9d0ddfc5892ca31417e38af756ff4ad78bc1fb6d8051fa` | Cron tick, `DueRequested`: `0xd198f2be9d2bd9dcae034aa2ed1005ee06e14a534503a99532f1d5340aabd0b7` | `runDue()`: `0x725f14e67ada93237dea1bbf3e70d01e42d564c7d15fc5c7609b21f44f45b159` |
 
-3. Run the same recorded run yourself: `node tools/demo/demo.cjs <output dir>` (needs Playwright, the site on http://localhost:5174, and funded testnet keys in `.rehearsal/`; see the top of the script). It asserts 26 checks on chain and records the video. Then `node tools/demo/evidence.cjs <output dir> "2 min 44 s"` rewrites `docs/EVIDENCE.md` from what the run saw.
+3. Run the same recorded run yourself: `node tools/demo/demo.cjs <output dir>` (needs Playwright, the site on http://localhost:5174, and funded testnet keys in `.rehearsal/`; see the top of the script). It asserts 26 checks on chain and records the video. Then `node tools/demo/evidence.cjs <output dir> "2 min 50 s"` rewrites `docs/EVIDENCE.md` from what the run saw.
 
 ## Submission checklist (Reactive Omni Buildathon)
 
@@ -138,7 +138,7 @@ You need one key funded on two chains:
 | Built during the event | Git history starts 30 November 2026, within 5 Nov to 5 Dec; Reactive's base contracts are copied unchanged as a dependency (`contracts/contracts/reactive-lib/`) |
 | Deployed contract addresses | The table above, and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) |
 | Transaction hashes showing the full loop, origin event to callback | The table above, and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) |
-| Demo video under 3 minutes | [`docs/weir-demo.mp4`](docs/weir-demo.mp4), 2 min 44 s |
+| Demo video under 3 minutes | [`docs/weir-demo.mp4`](docs/weir-demo.mp4), 2 min 50 s, with a voice-over |
 | Reactive transactions and callbacks visible on chain (Execution) | `react()` on Lasna and the callbacks from Reactive's signer on Unichain Sepolia, all linked in the evidence |
 | Reactive contract does real work (Integration) | It creates the subscriptions per vault, pays invoices, retries on deposits, and runs the clock itself, switching it on, faster, slower and off |
 | Docs someone else can follow (Craft) | The site's own page at `#/docs`, and this README: "Check it", "Deploy it", "Use it", and the recorded-run script |
@@ -162,6 +162,7 @@ You need one key funded on two chains:
 | `ethers` | The deploy script |
 | `viem` | Chain reads and writes in the site |
 | React, Vite | The site |
+| `piper-tts` (Piper, open-source text to speech, MIT) with the `en_US-lessac-medium` voice from `rhasspy/piper-voices` | The demo video's voice-over (`tools/demo/narration.py`, `tools/demo/voiceover.py`). Not needed to run the app |
 | `@anthropic-ai/sdk` | The scan and note functions (Claude Haiku 5.5 reads invoice documents and writes the notes) |
 | `exceljs` | The dashboard's Excel treasury report (loaded only when exporting) |
 | `three` | The landing page's 3D weir (loaded only on the landing page; a flat SVG shows without WebGL) |
