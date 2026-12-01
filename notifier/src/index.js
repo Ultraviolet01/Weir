@@ -1,9 +1,8 @@
 // Weir notifier: watches every Weir vault and emails the owner when a bill needs them.
 // Runs as one service: a watcher loop (once a minute) and a small HTTP API the site uses to save an owner's email.
-// Env: DATABASE_URL, GMAIL_USER, GMAIL_APP_PASSWORD, NOTIFY_FROM (optional), FACTORY, FACTORY_BLOCK, RPC_URL, SITE_URL, PORT, CORS_ORIGIN.
+// Env: DATABASE_URL, BREVO_API_KEY, SENDER_EMAIL (a sender verified in Brevo), SENDER_NAME, FACTORY, FACTORY_BLOCK, RPC_URL, SITE_URL, PORT, CORS_ORIGIN.
 import http from "node:http";
 import pg from "pg";
-import nodemailer from "nodemailer";
 import { createPublicClient, http as viemHttp, parseAbi, parseEventLogs, recoverMessageAddress, getAddress, isAddress } from "viem";
 import { unichainSepolia } from "viem/chains";
 
@@ -12,10 +11,7 @@ const FACTORY = getAddress(env.FACTORY ?? "0xE0bcd65A94F5399c657DC5e8A9C2415BB9f
 const FACTORY_BLOCK = BigInt(env.FACTORY_BLOCK ?? "69250289");
 const RPC = env.RPC_URL ?? "https://sepolia.unichain.org";
 const SITE = env.SITE_URL ?? "https://tryweir.vercel.app";
-const FROM = env.NOTIFY_FROM ?? `Weir <${env.GMAIL_USER ?? "you@gmail.com"}>`;
-const transport = env.GMAIL_APP_PASSWORD && env.GMAIL_USER
-  ? nodemailer.createTransport({ service: "gmail", auth: { user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD } })
-  : null;
+const SENDER = { email: env.SENDER_EMAIL ?? "weiralerts@gmail.com", name: env.SENDER_NAME ?? "Weir" };
 const CHUNK = 1000n; // the public RPC serves logs for 1,000 blocks at a time
 const TICK_MS = 60_000;
 
@@ -46,10 +42,15 @@ export async function migrate(db = pool) {
   `);
 }
 
-/** Sends one email through the Gmail account (SMTP, with an app password). With no password set, it only logs (for local runs). */
+/** Sends one email through Brevo's HTTPS API. With no key set, it only logs (for local runs). */
 export async function sendMail({ to, subject, text }) {
-  if (!transport) { console.log(`[mail, not sent: no GMAIL_APP_PASSWORD] to=${to} subject=${subject}`); return; }
-  await transport.sendMail({ from: FROM, to, subject, text });
+  if (!env.BREVO_API_KEY) { console.log(`[mail, not sent: no BREVO_API_KEY] to=${to} subject=${subject}`); return; }
+  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: { "api-key": env.BREVO_API_KEY, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ sender: SENDER, to: [{ email: to }], subject, textContent: text }),
+  });
+  if (!r.ok) throw new Error(`Brevo ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
 
 /** The text of the email for one vault event (null for events that do not need an email). */
