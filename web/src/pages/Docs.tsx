@@ -19,7 +19,7 @@ export default function Docs() {
       </header>
       <main className="wrap docs">
         <h1>How Weir works</h1>
-        <p className="lead">Weir is a vault for a company's USDC and a set of rules for who it pays. A contract on Reactive Network watches the vault and pays bills that follow the rules, with nobody running a server.</p>
+        <p className="lead">Weir is a vault for a company's USDC and a set of rules for who it pays. A contract on Reactive Network watches the vault and pays bills that follow the rules, with nobody running a server. One person can set it up with no contract experience: connect a wallet, create a vault, approve a vendor, set a limit. After that, bills pay themselves.</p>
 
         <h2>The three contracts</h2>
         <ul className="plain">

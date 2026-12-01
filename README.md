@@ -133,7 +133,7 @@ You need one key funded on two chains:
 
 | Requirement | Where |
 |---|---|
-| Track: Set It and Forget It | An automation anyone can set up: approve vendors, set a line, a daily cap and a reserve; bills pay themselves |
+| Track: Set It and Forget It | One person, no contract experience: connect a wallet, create a vault, approve a vendor, set a limit. After that, bills pay themselves |
 | Public, open-source repository | https://github.com/Ultraviolet01/weir, MIT licensed ([`LICENSE`](LICENSE)) |
 | Built during the event | Git history starts 30 November 2026, within 5 Nov to 5 Dec; Reactive's base contracts are copied unchanged as a dependency (`contracts/contracts/reactive-lib/`) |
 | Deployed contract addresses | The table above, and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) |
