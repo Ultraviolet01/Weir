@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { setNotices } from "../notify.ts";
 import { Amount, Card, PageHead, Pill } from "../components.tsx";
 import { addGas, deposit } from "../chain.ts";
 import { NET_LABEL, reactiveUrl, TOKEN_SYMBOL } from "../config.ts";
@@ -11,6 +12,9 @@ export function invoiceLink(vault: string): string {
 
 export default function Vault() {
   const { data, account, isOwner, busy, run, sign, toast } = useApp();
+  const [notifyEmail, setNotifyEmail] = useState("");
+  const [notifyNote, setNotifyNote] = useState("");
+  const [notifyBusy, setNotifyBusy] = useState(false);
   const [dep, setDep] = useState("");
   const [wd, setWd] = useState("");
   const [gas, setGas] = useState("0.002");
@@ -49,6 +53,31 @@ export default function Vault() {
           <div className="vault-card">
             <div className="mini-top"><div><h3 style={{ fontSize: 20, fontWeight: 500 }}>The payer</h3><span className="mono">Reactive Network, Lasna</span></div><span className="tag">No server</span></div>
             <p className="muted" style={{ margin: "12px 0 0" }}>A reactive contract watches this vault's invoices, its {TOKEN_SYMBOL} top-ups and the clock. It can only call the vault's own pay functions, and the vault runs the same checks again before any money moves. {reactiveUrl() && <a href={reactiveUrl()} target="_blank" rel="noreferrer">Reactscan ↗</a>}</p>
+          </div>
+          <div className="vault-card">
+            <div className="mini-top"><div><h3 style={{ fontSize: 20, fontWeight: 500 }}>Email notices</h3><span className="mono">Sent from weiralerts@gmail.com</span></div><span className="tag">Owner only</span></div>
+            <p className="muted" style={{ margin: "12px 0 0" }}>Get an email when a vendor asks to be approved, a bill waits, a bill is paid, or the vault is short of cash. Your wallet signs to confirm the address is yours. Nothing is stored on chain.</p>
+            <form className="form" style={{ marginTop: 12 }} onSubmit={async (e) => {
+              e.preventDefault();
+              if (!account) return setNotifyNote("Connect the owner's wallet first.");
+              setNotifyBusy(true); setNotifyNote("");
+              try {
+                await setNotices(account, data.vault as `0x${string}`, notifyEmail.trim(), true);
+                setNotifyNote(`Notices are on for ${notifyEmail.trim()}. A confirmation was sent there.`);
+              } catch (err) { setNotifyNote(err instanceof Error ? err.message : "Could not turn notices on."); }
+              finally { setNotifyBusy(false); }
+            }}>
+              <label className="full">Your email<input type="email" required value={notifyEmail} onChange={(e) => setNotifyEmail(e.target.value)} placeholder="you@example.com" /></label>
+              <button className="btn full" disabled={notifyBusy || !isOwner || !notifyEmail.trim()}>{notifyBusy ? "Waiting for the wallet…" : "Confirm with wallet and turn on"}</button>
+            </form>
+            <button className="link-btn" style={{ marginTop: 10 }} disabled={notifyBusy || !isOwner || !notifyEmail.trim()} onClick={async () => {
+              if (!account) return setNotifyNote("Connect the owner's wallet first.");
+              setNotifyBusy(true); setNotifyNote("");
+              try { await setNotices(account, data.vault as `0x${string}`, notifyEmail.trim(), false); setNotifyNote("Notices are off for that email."); }
+              catch (err) { setNotifyNote(err instanceof Error ? err.message : "Could not turn notices off."); }
+              finally { setNotifyBusy(false); }
+            }}>Turn these notices off</button>
+            {notifyNote && <p className="hint" style={{ marginTop: 10 }}>{notifyNote}</p>}
           </div>
           <div className="vault-card">
             <div className="mini-top"><div><h3 style={{ fontSize: 20, fontWeight: 500 }}>Owner</h3><span className="mono">{shortAddr(data.owner)}</span></div><span className="tag">{isOwner ? "You" : "Signs rules"}</span></div>
