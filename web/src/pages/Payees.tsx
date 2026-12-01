@@ -19,6 +19,25 @@ export default function Payees() {
     <div className="page">
       <PageHead title="Payees" sub="Only approved payees under your line are paid without you" />
       <OwnerNote />
+      {data.requests.length > 0 && (
+        <Card title="Asking to be approved" sub={`${data.requests.length} wallet${data.requests.length === 1 ? "" : "s"} waiting for you`}>
+          <ul className="rows">
+            {data.requests.map((r) => (
+              <li key={r.wallet}>
+                <div className="row-top">
+                  <span className="what"><Pill tone="warn">New</Pill><span><b>{r.name}</b> <Addr a={r.wallet} /></span></span>
+                  <span className="amt">
+                    <button className="btn sm" disabled={busy || !isOwner} onClick={() => void sign(`Approve ${r.name}`, { fn: "setPayee", args: [r.wallet, true, r.name] })}>Approve</button>
+                    <button className="btn ghost sm" disabled={busy || !isOwner} onClick={() => void sign(`Dismiss ${r.name}`, { fn: "dismissRequest", args: [r.wallet] })}>Dismiss</button>
+                  </span>
+                </div>
+                {r.note && <p className="row-sub">"{r.note}"</p>}
+              </li>
+            ))}
+          </ul>
+          <p className="hint muted">Approving lets this wallet file invoices; dismissing stops it asking again.</p>
+        </Card>
+      )}
       <div className="grid g-split">
         <Card title="Your payees" sub={`${data.payees.filter((p) => p.approved).length} approved`}>
           {data.payees.length === 0 ? <Empty>No payees yet. Approve the wallets your vendors file invoices from.</Empty> : (
@@ -52,6 +71,10 @@ export default function Payees() {
             <p className="hint full muted">Ask the vendor for the wallet they file invoices from. A new wallet "for the same vendor" is a new payee: it waits until you approve it.</p>
             <button className="btn full" disabled={busy || !isOwner || !valid || !name.trim()}>{busy ? "Signing…" : "Approve and sign"}</button>
           </form>
+          <p className="muted small" style={{ marginTop: 14 }}>
+            {data.requestsOpen ? "Unapproved wallets can send you a request (a name and a note, no invoice). At most 10 wait at once." : "Requests from unapproved wallets are turned off."}{" "}
+            <button className="link-btn" disabled={busy || !isOwner} onClick={() => void sign(data.requestsOpen ? "Turn requests off" : "Turn requests on", { fn: "setRequestsOpen", args: [!data.requestsOpen] })}>{data.requestsOpen ? "Turn off" : "Turn on"}</button>
+          </p>
         </Card>
       </div>
     </div>

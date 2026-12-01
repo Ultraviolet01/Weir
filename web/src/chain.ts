@@ -1,7 +1,7 @@
 import { createPublicClient, createWalletClient, custom, decodeEventLog, http, parseEther, type Address, type Hex } from "viem";
 import { erc20Abi, factoryAbi, REASON, STATUS, vaultAbi } from "./abi.ts";
 import { CHAIN, FACTORY, RPC, STARTING_GAS } from "./config.ts";
-import type { InvoiceView, Payee, ScheduleView, VaultData, VaultEvent } from "./types.ts";
+import type { AccessRequest, InvoiceView, Payee, ScheduleView, VaultData, VaultEvent } from "./types.ts";
 
 export const publicClient = createPublicClient({ chain: CHAIN, transport: http(RPC) });
 
@@ -13,7 +13,7 @@ type RawSchedule = { payee: Address; amount: bigint; nextDue: bigint; everySecon
 
 /** Read everything the dashboard shows about one vault. */
 export async function readVault(vault: Address): Promise<VaultData> {
-  const [owner, token, paused, balance, line, dailyCap, reserve, spentToday, payeeList, invoiceCount, scheduleCount, gas] = await Promise.all([
+  const [owner, token, paused, balance, line, dailyCap, reserve, spentToday, payeeList, invoiceCount, scheduleCount, gas, requestList, requestsOpen] = await Promise.all([
     read<Address>(vault, "owner"),
     read<Address>(vault, "token"),
     read<boolean>(vault, "paused"),
@@ -26,7 +26,15 @@ export async function readVault(vault: Address): Promise<VaultData> {
     read<bigint>(vault, "invoiceCount"),
     read<bigint>(vault, "scheduleCount"),
     publicClient.getBalance({ address: vault }),
+    read<readonly Address[]>(vault, "requests"),
+    read<boolean>(vault, "requestsOpen"),
   ]);
+  const requests: AccessRequest[] = await Promise.all(
+    requestList.map(async (wallet) => {
+      const [name, note] = await Promise.all([read<string>(vault, "requestName", [wallet]), read<string>(vault, "requestNote", [wallet])]);
+      return { wallet, name, note };
+    }),
+  );
 
   const payees: Payee[] = await Promise.all(
     payeeList.map(async (a) => {
@@ -75,7 +83,7 @@ export async function readVault(vault: Address): Promise<VaultData> {
 
   return {
     live: true, vault, name, owner, token, paused, balance, gas, line, dailyCap, reserve, spentToday,
-    payees, invoices, schedules, events, readAt: Date.now(),
+    payees, requests, requestsOpen, invoices, schedules, events, readAt: Date.now(),
   };
 }
 
@@ -142,6 +150,16 @@ export async function connect(): Promise<Address> {
   return account;
 }
 
+/** Call back when the wallet's selected account changes (the user switches account in MetaMask). */
+export function onAccountsChanged(cb: (a: Address | undefined) => void): () => void {
+  type Provider = { on?: (e: string, f: (a: string[]) => void) => void; removeListener?: (e: string, f: (a: string[]) => void) => void };
+  const eth = typeof window !== "undefined" ? (window as unknown as { ethereum?: Provider }).ethereum : undefined;
+  if (!eth?.on) return () => {};
+  const f = (accts: string[]) => cb(accts[0] as Address | undefined);
+  eth.on("accountsChanged", f);
+  return () => eth.removeListener?.("accountsChanged", f);
+}
+
 export async function connectedAccount(): Promise<Address | undefined> {
   try {
     const [a] = (await injected().request({ method: "eth_accounts" })) as Address[];
@@ -156,6 +174,8 @@ export type OwnerCall =
   | { fn: "setPayee"; args: [Address, boolean, string] }
   | { fn: "setLimits"; args: [bigint, bigint] }
   | { fn: "setReserve"; args: [bigint] }
+  | { fn: "dismissRequest"; args: [Address] }
+  | { fn: "setRequestsOpen"; args: [boolean] }
   | { fn: "authorize"; args: [bigint, bigint] }
   | { fn: "addSchedule"; args: [Address, bigint, number, bigint, string] }
   | { fn: "setPaused"; args: [boolean] }
@@ -231,6 +251,16 @@ export async function fileInvoice(account: Address, vault: Address, amount: bigi
   return { hash, id: -1n };
 }
 
+/** A wallet that is not approved asks the owner to approve it. */
+export async function requestAccess(account: Address, vault: Address, name: string, note: string): Promise<Hex> {
+  return (await send(account, vault, vaultAbi, "requestAccess", [name, note])).hash;
+}
+
+export async function accessState(vault: Address, wallet: Address): Promise<{ requested: boolean; dismissed: boolean; open: boolean }> {
+  const [requested, dismissed, open] = await Promise.all([read<boolean>(vault, "requested", [wallet]), read<boolean>(vault, "dismissed", [wallet]), read<boolean>(vault, "requestsOpen")]);
+  return { requested, dismissed, open };
+}
+
 export async function invoiceStatus(vault: Address, id: bigint): Promise<{ status: string; reason: string }> {
   const v = await retry(() => read<RawInvoice>(vault, "getInvoice", [id]));
   return { status: STATUS[v.status] ?? "None", reason: REASON[v.reason] ?? "None" };
@@ -259,6 +289,7 @@ export async function payeeOf(vault: Address, payee: Address): Promise<{ approve
 const ERRORS: Record<string, string> = {
   NotOwner: "only the vault's owner can do that",
   NotApprovedPayee: "this wallet is not an approved payee of this company",
+  RequestRefused: "this company is not taking requests from this wallet right now",
   NotWaiting: "that invoice is not waiting",
   BadInvoice: "the amount or reference is missing or too long",
   BadSchedule: "check the payee, amount and interval",

@@ -43,6 +43,7 @@ export function demoData(now = Math.floor(Date.now() / 1000)): VaultData {
   return {
     live: false, vault: A(0xfee), name: "Acme Studio (demo)", owner: A(0x1001), token: A(0x7007), paused: false,
     balance: U(212.5), gas: 1_800_000_000_000_000n, line: U(10), dailyCap: U(40), reserve: U(50), spentToday: U(4),
-    payees, invoices, schedules, events, readAt: Date.now(),
+    payees, requests: [{ wallet: A(0x7777), name: "Greenleaf Catering", note: "Office lunches, about 12 USDC a month" }], requestsOpen: true,
+    invoices, schedules, events, readAt: Date.now(),
   };
 }

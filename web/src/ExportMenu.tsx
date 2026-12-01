@@ -82,7 +82,7 @@ export function ExportMenu({ align = "right" }: { align?: "left" | "right" }) {
       {open && (
         <div className={`xp-menu ${align}`} role="dialog" aria-label="Export to Excel">
           <p className="xp-title">Treasury report (.xlsx)</p>
-          <p className="muted small">Summary, activity, bills with each payee's Self status, the next 30 days, approvals, rule changes and wallets, with explorer links.</p>
+          <p className="muted small">Summary, activity, invoices with their status, recurring bills, payees and wallets, with explorer links.</p>
           <div className="xp-presets" role="radiogroup" aria-label="Period">
             {PRESETS.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={preset === k} className={`chip${preset === k ? " on" : ""}`} onClick={() => pick(k)}>{l}</button>)}
           </div>

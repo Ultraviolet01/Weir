@@ -13,7 +13,10 @@ import {AbstractReactive} from "./reactive-lib/base/AbstractReactive.sol";
 ///  - NextDue on a vault: remember when it next needs the clock (a recurring bill, a
 ///    scheduled date, a bill the daily cap held back). Reactive's Cron tick is
 ///    subscribed only while some vault has something due, because every tick is billed
-///    whether or not anything is due; each tick calls back every vault that is due.
+///    whether or not anything is due. The tick is slow while the next due time is far
+///    away (about every 3 hours, then every 17 minutes) and fast when it is near (about
+///    every 2 minutes), so a weekly bill does not cost a tick every 2 minutes.
+///    Each tick calls back every vault that is due.
 contract WeirReactive is AbstractReactive {
     uint256 internal constant VAULT_CREATED = uint256(keccak256("VaultCreated(address,address,string)"));
     uint256 internal constant INVOICE_QUEUED = uint256(keccak256("InvoiceQueued(uint256,address,uint256)"));
@@ -22,8 +25,13 @@ contract WeirReactive is AbstractReactive {
     uint256 internal constant TRANSFER = uint256(keccak256("Transfer(address,address,uint256)"));
 
     address internal constant CRON_SOURCE = 0x0000000000000000000000000000000000fffFfF;
-    /// Cron100: about every 2 minutes.
-    uint256 internal constant CRON_TOPIC = 0xb49937fb8970e19fd46d48f7e3fb00d659deac0347f79cd7cb542f0fc1503c70;
+    /// Reactive's Cron events by interval: every 100, 1,000 and 10,000 blocks (about 2 min, 17 min, 3 h).
+    uint256 internal constant CRON100 = 0xb49937fb8970e19fd46d48f7e3fb00d659deac0347f79cd7cb542f0fc1503c70;
+    uint256 internal constant CRON1000 = 0xe20b31294d84c3661ddc8f423abb9c70310d0cf172aa2714ead78029b325e3f4;
+    uint256 internal constant CRON10000 = 0xd214e1d84db704ed42d37f538ea9bf71e44ba28bc1cc088b2f5deca654677a56;
+    /// Use the fast tick when something is due within 15 minutes, the middle one within 5 hours.
+    uint64 internal constant NEAR = 15 minutes;
+    uint64 internal constant MID = 5 hours;
 
     uint64 public constant CALLBACK_GAS = 600_000;
     uint256 public constant MAX_PER_TICK = 10;
@@ -34,7 +42,10 @@ contract WeirReactive is AbstractReactive {
     uint256 public immutable destChainId;
     address public immutable token;
     address public factory;
-    bool public cronOn;
+    /// The Cron topic currently subscribed to (0 = none).
+    uint256 public cronTopic;
+    /// The earliest nextDue among watched vaults, as far as Reactive knows (refreshed on every tick).
+    uint64 public soonest;
 
     address[] public vaults;
     mapping(address => bool) public watching;
@@ -46,7 +57,7 @@ contract WeirReactive is AbstractReactive {
     event PayRequested(address indexed vault, uint256 indexed invoiceId);
     event RetryRequested(address indexed vault);
     event DueRequested(address indexed vault, uint64 due);
-    event CronSet(bool on, uint256 pending);
+    event CronSet(uint256 topic, uint256 pending);
 
     error NotOwner();
     error AlreadySet();
@@ -87,7 +98,7 @@ contract WeirReactive is AbstractReactive {
 
     function react(LogRecord calldata log_) external onlySystem {
         uint256 t0 = log_.topic0;
-        if (t0 == CRON_TOPIC && log_.contractAddress == CRON_SOURCE) {
+        if ((t0 == CRON100 || t0 == CRON1000 || t0 == CRON10000) && log_.contractAddress == CRON_SOURCE) {
             _tick();
             return;
         }
@@ -120,13 +131,11 @@ contract WeirReactive is AbstractReactive {
             uint64 at = abi.decode(log_.data, (uint64));
             uint64 was = nextDue[src];
             nextDue[src] = at;
-            if (was == 0 && at != 0) {
-                pending++;
-                _cron(true);
-            } else if (was != 0 && at == 0) {
-                pending--;
-                if (pending == 0) _cron(false);
-            }
+            if (was == 0 && at != 0) pending++;
+            else if (was != 0 && at == 0) pending--;
+            if (at != 0 && (soonest == 0 || at < soonest)) soonest = at;
+            if (pending == 0) soonest = 0;
+            _cron(_topicFor(soonest));
         }
     }
 
@@ -143,35 +152,54 @@ contract WeirReactive is AbstractReactive {
         emit Watching(vault);
     }
 
-    /// Pays at most MAX_PER_TICK vaults per tick, carrying on from where the last tick stopped.
+    /// Calls back every vault that is due (at most MAX_PER_TICK per tick, carrying on from where the last tick
+    /// stopped), and re-reads the earliest due time among the rest so the clock can change speed or stop.
     function _tick() internal {
         uint256 n = vaults.length;
         if (n == 0) return;
         uint256 sent;
+        uint64 min;
         uint256 start = _cursor % n;
-        for (uint256 k; k < n && sent < MAX_PER_TICK; k++) {
+        for (uint256 k; k < n; k++) {
             uint256 i = (start + k) % n;
             address v = vaults[i];
             uint64 due = nextDue[v];
-            if (due != 0 && due <= block.timestamp) {
+            if (due == 0) continue;
+            if (due <= block.timestamp && sent < MAX_PER_TICK) {
                 nextDue[v] = 0; // the vault announces the next one when it runs
                 pending--;
                 _callback(v, abi.encodeWithSignature("runDue(address)", address(0)));
                 emit DueRequested(v, due);
                 sent++;
                 _cursor = i + 1;
+            } else if (min == 0 || due < min) {
+                min = due;
             }
         }
-        if (pending == 0) _cron(false);
+        soonest = min;
+        _cron(_topicFor(min));
     }
 
-    /// Subscribe to, or drop, Reactive's Cron100 tick (about every 2 minutes).
-    function _cron(bool on) internal {
-        if (on == cronOn) return;
-        cronOn = on;
-        if (on) SYSTEM.subscribe(block.chainid, CRON_SOURCE, CRON_TOPIC, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
-        else SYSTEM.unsubscribe(block.chainid, CRON_SOURCE, CRON_TOPIC, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
-        emit CronSet(on, pending);
+    /// Which Cron tick suits a due time: none when nothing is due, fast when it is near.
+    function _topicFor(uint64 due) internal view returns (uint256) {
+        if (pending == 0 || due == 0) return 0;
+        uint256 left = due > block.timestamp ? due - block.timestamp : 0;
+        if (left <= NEAR) return CRON100;
+        if (left <= MID) return CRON1000;
+        return CRON10000;
+    }
+
+    /// Switch to the given Cron tick (or none), dropping the one we were on.
+    function _cron(uint256 topic) internal {
+        if (topic == cronTopic) return;
+        if (cronTopic != 0) SYSTEM.unsubscribe(block.chainid, CRON_SOURCE, cronTopic, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
+        if (topic != 0) SYSTEM.subscribe(block.chainid, CRON_SOURCE, topic, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
+        cronTopic = topic;
+        emit CronSet(topic, pending);
+    }
+
+    function cronOn() external view returns (bool) {
+        return cronTopic != 0;
     }
 
     function _callback(address vault, bytes memory payload) internal {

@@ -111,6 +111,9 @@ export function describe(e: VaultEvent, d: Pick<VaultData, "payees" | "invoices"
   const a = e.args;
   switch (e.kind) {
     case "InvoiceFiled": return `${who(a.payee)} filed ${a.ref ? `"${a.ref}" for ` : ""}${money(a.amount as bigint)}`;
+    case "AccessRequested": return `${a.name} (${shortAddr(String(a.wallet))}) asked to be approved${a.note ? `: "${a.note}"` : ""}`;
+    case "AccessDismissed": return `You dismissed the request from ${shortAddr(String(a.wallet))}`;
+    case "RequestsOpen": return a.open ? "Access requests turned on" : "Access requests turned off";
     case "InvoiceQueued": return `Invoice #${a.id} cleared the checks: sent to Reactive`;
     case "InvoicePaid": return a.byOwner ? `You paid ${who(a.payee)} ${money(a.amount as bigint)}` : `Reactive paid ${who(a.payee)} ${money(a.amount as bigint)}`;
     case "InvoiceWaiting": return `Invoice #${a.id} waits for you: ${REASON_TEXT[REASONS[Number(a.reason)]] || "check it"}`;

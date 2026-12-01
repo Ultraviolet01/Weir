@@ -142,6 +142,7 @@ function needs(d: VaultData): Need[] {
     sub: v.status === "Short" ? "Short of cash (and reserve): Reactive pays it when you top up" : REASON_TEXT[v.reason] || "Waits for you",
     href: href("invoices"),
   }));
+  for (const r of d.requests) out.push({ key: `r${r.wallet}`, title: `${r.name} asks to be approved`, right: "New vendor", sub: r.note || "Approve the wallet and it can file invoices.", href: href("payees") });
   if (d.live && d.payees.length === 0) out.push({ key: "payees", title: "Approve your first vendor", right: "Step 1", sub: "Only approved vendors under your line are paid without you.", href: href("payees") });
   if (d.live && d.balance === 0n) out.push({ key: "fund", title: "Add money to the vault", right: "Step 2", sub: "Bills are paid from here. Only your wallet can take it out.", href: href("vault") });
   if (d.live && d.invoices.length === 0) out.push({ key: "link", title: "Send vendors your invoice link", right: "Step 3", sub: "They file from their wallet; Reactive takes it from there.", href: href("vault") });

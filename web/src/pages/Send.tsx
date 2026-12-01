@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isAddress, type Address, type Hex } from "viem";
-import { connect, connectedAccount, explainError, fileInvoice, invoiceStatus, isVault, payeeOf, vaultName } from "../chain.ts";
+import { accessState, connect, connectedAccount, explainError, fileInvoice, invoiceStatus, isVault, onAccountsChanged, payeeOf, requestAccess, vaultName } from "../chain.ts";
 import { Icon, Proof, ThemeToggle } from "../components.tsx";
 import { CHAIN, NET_LABEL, TOKEN_SYMBOL } from "../config.ts";
 import { money, parseMoney, REASON_TEXT, shortAddr } from "../model.ts";
@@ -23,6 +23,9 @@ export default function Send({ vault }: { vault: string }) {
   const [err, setErr] = useState<string>();
   const [live, setLive] = useState<Live>();
   const [form, setForm] = useState({ amount: "", ref: "" });
+  const [ask, setAsk] = useState({ name: "", note: "" });
+  const [access, setAccess] = useState<{ requested: boolean; dismissed: boolean; open: boolean }>();
+  const [asked, setAsked] = useState(false);
   const poll = useRef<number>();
 
   useEffect(() => {
@@ -34,16 +37,39 @@ export default function Send({ vault }: { vault: string }) {
   }, [vault]);
 
   useEffect(() => { void connectedAccount().then((a) => a && setWallet(a)); }, []);
+  // Switching account in the wallet starts over as that account.
+  useEffect(() => onAccountsChanged((a) => {
+    window.clearInterval(poll.current);
+    setWallet(a); setLive(undefined); setAsked(false); setMe(undefined); setAccess(undefined); setErr(undefined);
+    setStep(a ? "form" : "wallet");
+  }), []);
   useEffect(() => {
     if (!wallet || !isAddress(vault)) return;
     setStep("form");
     payeeOf(vault, wallet).then(setMe).catch(() => setMe(undefined));
+    accessState(vault, wallet).then(setAccess).catch(() => setAccess(undefined));
   }, [wallet, vault]);
   useEffect(() => () => window.clearInterval(poll.current), []);
 
   async function onConnect() {
     setErr(undefined);
     try { setWallet(await connect()); } catch (e) { setErr(explainError(e)); }
+  }
+
+  async function onAsk(e: React.FormEvent) {
+    e.preventDefault();
+    if (!wallet) return;
+    setErr(undefined);
+    setBusy(true);
+    try {
+      await requestAccess(wallet, vault as Address, ask.name.trim(), ask.note.trim());
+      setAsked(true);
+      setAccess(await accessState(vault as Address, wallet));
+    } catch (x) {
+      setErr(explainError(x));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function onFile(e: React.FormEvent) {
@@ -114,6 +140,18 @@ export default function Send({ vault }: { vault: string }) {
                 <h2>Ask {company} to approve this wallet</h2>
                 <p className="muted">Only wallets {company} has approved can file invoices here, which keeps fake invoices out. Send them this address. Once they approve it, come back to this link and file.</p>
                 <p className="mono" style={{ wordBreak: "break-all" }}>{wallet}</p>
+                {access?.requested || asked ? (
+                  <p className="banner ok">Your request is in. {company} sees it on their dashboard. When they approve this wallet, come back here and file your invoice.</p>
+                ) : access?.dismissed ? (
+                  <p className="banner warn">{company} declined this wallet's request. Contact them directly if that is a mistake.</p>
+                ) : access?.open ? (
+                  <form className="form" onSubmit={(e) => void onAsk(e)}>
+                    <label>Your business name<input required maxLength={60} value={ask.name} onChange={(e) => setAsk({ ...ask, name: e.target.value })} placeholder="Northwind Hosting" /></label>
+                    <label>A note for them (optional)<input maxLength={140} value={ask.note} onChange={(e) => setAsk({ ...ask, note: e.target.value })} placeholder="Monthly hosting, about 4 USDC" /></label>
+                    <button className="btn full" disabled={busy}>{busy ? "Sending…" : "Ask to be approved"}</button>
+                    <p className="hint full muted">This sends {company} your name and note, nothing else: no invoice, no amount.</p>
+                  </form>
+                ) : null}
                 <div className="head-actions" style={{ justifyContent: "flex-start" }}>
                   <button className="btn" onClick={() => void navigator.clipboard?.writeText(wallet).then(() => setErr(undefined)).catch(() => undefined)}>Copy my address</button>
                   <button className="btn ghost" onClick={() => void payeeOf(vault as Address, wallet).then(setMe)}>I've been approved: check again</button>

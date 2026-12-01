@@ -27,6 +27,12 @@ export interface ScheduleView {
   label: string;
 }
 
+export interface AccessRequest {
+  wallet: Address;
+  name: string;
+  note: string;
+}
+
 export interface Payee {
   address: Address;
   name: string;
@@ -58,6 +64,9 @@ export interface VaultData {
   reserve: bigint;
   spentToday: bigint;
   payees: Payee[];
+  /** Wallets that asked to be approved, waiting for the owner. */
+  requests: AccessRequest[];
+  requestsOpen: boolean;
   invoices: InvoiceView[];
   schedules: ScheduleView[];
   /** Newest first. May be empty if the RPC would not serve the logs. */

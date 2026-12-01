@@ -3,7 +3,9 @@ const { ethers, network } = require("hardhat");
 
 const SYSTEM = "0x8888888888888888888888888888888888888888";
 const CRON_SOURCE = "0x0000000000000000000000000000000000fffFfF";
-const CRON_TOPIC = "0xb49937fb8970e19fd46d48f7e3fb00d659deac0347f79cd7cb542f0fc1503c70";
+const CRON_TOPIC = "0xb49937fb8970e19fd46d48f7e3fb00d659deac0347f79cd7cb542f0fc1503c70"; // Cron100
+const CRON1000 = "0xe20b31294d84c3661ddc8f423abb9c70310d0cf172aa2714ead78029b325e3f4";
+const CRON10000 = "0xd214e1d84db704ed42d37f538ea9bf71e44ba28bc1cc088b2f5deca654677a56";
 const usd = (n) => ethers.parseUnits(String(n), 6);
 
 // One hardhat chain plays both sides: the "destination" (vaults, token) and Reactive (WeirReactive).
@@ -60,8 +62,8 @@ describe("Weir on Reactive", function () {
   }
 
   // Reactive's clock: a Cron tick reaches react(), which calls runDue on every vault that is due.
-  async function runDue() {
-    const tick = { chainId, contractAddress: CRON_SOURCE, topic0: CRON_TOPIC, topic1: 0, topic2: 0, topic3: 0, data: "0x", blockNumber: 1, opCode: 1, blockHash: 0, txHash: 0, logIndex: 0 };
+  async function runDue(topic = CRON_TOPIC) {
+    const tick = { chainId, contractAddress: CRON_SOURCE, topic0: BigInt(topic), topic1: 0, topic2: 0, topic3: 0, data: "0x", blockNumber: 1, opCode: 1, blockHash: 0, txHash: 0, logIndex: 0 };
     const rx = await asSystem((sg) => reactive.connect(sg).react(tick));
     const rr = await rx.wait();
     for (const l of rr.logs) {
@@ -110,6 +112,41 @@ describe("Weir on Reactive", function () {
   it("refuses an invoice from a wallet the owner has not approved: no spam", async function () {
     await expect(vault.connect(stranger).fileInvoice(usd(9), "INV-1")).to.be.revertedWithCustomError(vault, "NotApprovedPayee");
     expect(await vault.invoiceCount()).to.equal(0n);
+  });
+
+  it("an unapproved wallet can ask the owner for access, once, and the owner sees it", async function () {
+    await expect(vault.connect(stranger).requestAccess("Brightside Cleaning", "Weekly clean, 2 USDC"))
+      .to.emit(vault, "AccessRequested").withArgs(stranger.address, "Brightside Cleaning", "Weekly clean, 2 USDC");
+    expect(await vault.requests()).to.deep.equal([stranger.address]);
+    await expect(vault.connect(stranger).requestAccess("again", "")).to.be.revertedWithCustomError(vault, "RequestRefused");
+    expect(await vault.invoiceCount()).to.equal(0n); // a request is not an invoice
+  });
+
+  it("approving the wallet closes its request; dismissing it blocks asking again", async function () {
+    await vault.connect(stranger).requestAccess("Brightside Cleaning", "");
+    await vault.setPayee(stranger.address, true, "Brightside Cleaning");
+    expect(await vault.requests()).to.deep.equal([]);
+    await vault.setPayee(stranger.address, false, "Brightside Cleaning");
+    const [, , , spammer] = await ethers.getSigners();
+    await vault.connect(spammer).requestAccess("Spam Inc", "buy now");
+    await vault.dismissRequest(spammer.address);
+    expect(await vault.requests()).to.deep.equal([]);
+    await expect(vault.connect(spammer).requestAccess("Spam Inc", "buy now")).to.be.revertedWithCustomError(vault, "RequestRefused");
+    await expect(vault.connect(stranger).dismissRequest(spammer.address)).to.be.revertedWithCustomError(vault, "NotOwner");
+  });
+
+  it("at most 10 requests wait at once, and the owner can close requests", async function () {
+    const signers = await ethers.getSigners();
+    for (let i = 5; i < 15; i++) {
+      await network.provider.send("hardhat_setBalance", [signers[i].address, "0x56BC75E2D63100000"]);
+      await vault.connect(signers[i]).requestAccess("W" + i, "");
+    }
+    expect((await vault.requests()).length).to.equal(10);
+    await expect(vault.connect(signers[15]).requestAccess("W15", "")).to.be.revertedWithCustomError(vault, "RequestRefused");
+    await vault.dismissRequest(signers[5].address);
+    await vault.connect(signers[15]).requestAccess("W15", ""); // a slot freed up
+    await vault.setRequestsOpen(false);
+    await expect(vault.connect(signers[16]).requestAccess("W16", "")).to.be.revertedWithCustomError(vault, "RequestRefused");
   });
 
   it("an invoice already queued waits if the owner removes the payee before Reactive pays", async function () {
@@ -259,6 +296,28 @@ describe("Weir on Reactive", function () {
     await relay(await proxy.sendTransaction({ to: vault.target, data: payload, gasLimit: 600000 }));
     expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(3));
     expect(await reactive.nextDue(vault.target)).to.equal(BigInt(now + 60 + 3600));
+  });
+
+  it("uses a slow clock while the next bill is far away and a faster one as it nears", async function () {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    const week = now + 7 * 86400;
+    await relay(await vault.addSchedule(vendor.address, usd(1), 3600, week, "Weekly hosting"));
+    expect(await reactive.cronTopic()).to.equal(BigInt(CRON10000)); // a week away: tick every ~3 hours
+    await network.provider.send("evm_setNextBlockTimestamp", [week - 4 * 3600]);
+    await network.provider.send("evm_mine");
+    await runDue(CRON10000);
+    expect(await reactive.cronTopic()).to.equal(BigInt(CRON1000)); // 4 hours away: tick every ~17 minutes
+    await network.provider.send("evm_setNextBlockTimestamp", [week - 600]);
+    await network.provider.send("evm_mine");
+    await runDue(CRON1000);
+    expect(await reactive.cronTopic()).to.equal(BigInt(CRON_TOPIC)); // 10 minutes away: tick every ~2 minutes
+    await network.provider.send("evm_setNextBlockTimestamp", [week + 1]);
+    await network.provider.send("evm_mine");
+    const before = await usdc.balanceOf(vendor.address);
+    await runDue(CRON_TOPIC);
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(1));
+    await relay(await vault.stopSchedule(0));
+    expect(await reactive.cronOn()).to.equal(false); // nothing due any more: no clock at all
   });
 
   it("refuses callbacks that are not from the proxy, or not from Weir's reactive contract", async function () {

@@ -11,6 +11,8 @@ import {AbstractCallback} from "./reactive-lib/base/AbstractCallback.sol";
 /// @notice A company's bill-paying vault. Vendors file invoices here; the Weir
 /// reactive contract on Reactive Network sees each event and calls back to pay.
 ///  - Only payees the owner approved can file. Anyone else is refused: no spam.
+///  - A wallet that is not approved can ask once to be (a name and a note, no amount): the owner
+///    sees the request, and approves or dismisses it. At most 10 requests wait at once.
 ///  - An invoice under the line is queued. Reactive pays it.
 ///  - Anything over the line waits for the owner.
 ///  - Recurring bills are paid when due, on Reactive's clock, with no bot.
@@ -65,6 +67,15 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     mapping(uint256 => bool) internal _listed;
     uint256 internal constant MAX_PER_CALL = 8;
 
+    /// Access requests: wallets that asked to become approved payees.
+    uint256 public constant MAX_REQUESTS = 10;
+    bool public requestsOpen = true;
+    address[] internal _requests;
+    mapping(address => bool) public requested;
+    mapping(address => bool) public dismissed;
+    mapping(address => string) public requestName;
+    mapping(address => string) public requestNote;
+
     mapping(address => string) public payeeName;
     mapping(address => bool) public approved;
     /// Every payee the owner has ever named, approved or not.
@@ -88,6 +99,9 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     event InvoiceRejected(uint256 indexed id);
     event InvoiceScheduled(uint256 indexed id, uint64 payAfter, bool byOwner, Reason reason);
     event ReserveSet(uint256 reserve);
+    event AccessRequested(address indexed wallet, string name, string note);
+    event AccessDismissed(address indexed wallet);
+    event RequestsOpen(bool open);
     event SchedulePaid(uint256 indexed scheduleId, address indexed payee, uint256 amount, uint64 forDue);
     event ScheduleWaiting(uint256 indexed scheduleId, Reason reason);
     event ScheduleSet(uint256 indexed scheduleId, address indexed payee, uint256 amount, uint32 everySeconds, uint64 firstDue, string label);
@@ -99,6 +113,7 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
 
     error NotOwner();
     error NotApprovedPayee();
+    error RequestRefused();
     error BadInvoice();
     error NotWaiting();
     error BadSchedule();
@@ -137,6 +152,18 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
         } else {
             _wait(id, r);
         }
+    }
+
+    /// @notice A wallet that is not approved asks the owner to approve it. No amount, no invoice: it only
+    /// puts the wallet's name and note in front of the owner. One pending request per wallet, 10 in all.
+    function requestAccess(string calldata name, string calldata note) external {
+        if (!requestsOpen || approved[msg.sender] || dismissed[msg.sender] || requested[msg.sender] || _requests.length >= MAX_REQUESTS) revert RequestRefused();
+        if (bytes(name).length == 0 || bytes(name).length > 60 || bytes(note).length > 140) revert BadInvoice();
+        requested[msg.sender] = true;
+        requestName[msg.sender] = name;
+        requestNote[msg.sender] = note;
+        _requests.push(msg.sender);
+        emit AccessRequested(msg.sender, name, note);
     }
 
     // ------------------------------------------------------------ Reactive callbacks
@@ -209,9 +236,26 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
             _known[payee] = true;
             _payees.push(payee);
         }
+        if (ok) {
+            _closeRequest(payee);
+            dismissed[payee] = false;
+        }
         approved[payee] = ok;
         payeeName[payee] = name;
         emit PayeeSet(payee, ok, name);
+    }
+
+    /// @notice Turn the request away. The wallet cannot ask again unless the owner approves it later.
+    function dismissRequest(address wallet) external onlyOwner {
+        if (!requested[wallet]) revert NotWaiting();
+        _closeRequest(wallet);
+        dismissed[wallet] = true;
+        emit AccessDismissed(wallet);
+    }
+
+    function setRequestsOpen(bool open) external onlyOwner {
+        requestsOpen = open;
+        emit RequestsOpen(open);
     }
 
     function setLimits(uint256 line_, uint256 dailyCap_) external onlyOwner {
@@ -319,6 +363,10 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
         return _schedules[sid];
     }
 
+    function requests() external view returns (address[] memory) {
+        return _requests;
+    }
+
     function payees() external view returns (address[] memory) {
         return _payees;
     }
@@ -370,6 +418,18 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
             _schedule(id, _nextDay(), false, r);
         } else {
             _wait(id, r);
+        }
+    }
+
+    function _closeRequest(address wallet) internal {
+        if (!requested[wallet]) return;
+        requested[wallet] = false;
+        for (uint256 i; i < _requests.length; i++) {
+            if (_requests[i] == wallet) {
+                _requests[i] = _requests[_requests.length - 1];
+                _requests.pop();
+                break;
+            }
         }
     }
 

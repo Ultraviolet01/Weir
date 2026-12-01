@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Address } from "viem";
 import { configuredVault } from "./config.ts";
-import { connect, connectedAccount, explainError, ownerCall, readVault, type OwnerCall } from "./chain.ts";
+import { connect, connectedAccount, explainError, onAccountsChanged, ownerCall, readVault, type OwnerCall } from "./chain.ts";
 import { demoData } from "./demo.ts";
 import type { VaultData } from "./types.ts";
 
@@ -53,10 +53,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void reload();
     void connectedAccount().then(setAccount);
+    const offAccounts = onAccountsChanged(setAccount);
     const onHash = () => void reload();
     window.addEventListener("hashchange", onHash);
     const poll = window.setInterval(() => configuredVault() && void reload(), 30_000);
     return () => {
+      offAccounts();
       window.removeEventListener("hashchange", onHash);
       window.clearInterval(poll);
     };
