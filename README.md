@@ -10,6 +10,61 @@ Not every vendor will file through the link: some send a PDF or a photo. The own
 - Email notices: the owner can have an email sent when a vendor asks to be approved, a bill waits, is paid, or the vault is short of cash (see **Vault** on the site)
 - Evidence: every transaction of a live end-to-end run, origin event to callback: [`docs/EVIDENCE.md`](docs/EVIDENCE.md)
 
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser (site)"]
+    Founder["Founder<br/>(owner wallet)"]
+    Vendor["Vendor<br/>(invoice link)"]
+  end
+
+  subgraph Vercel["Vercel"]
+    Site["Site<br/>React + viem"]
+    Api["/api/scan, /api/note<br/>(owner-signed)"]
+  end
+
+  subgraph Unichain["Unichain Sepolia (1301)"]
+    Factory["WeirFactory"]
+    Vault["WeirVault<br/>(one per company)"]
+    USDC["USDC"]
+    Proxy["Callback proxy"]
+  end
+
+  subgraph Reactive["Reactive Lasna (5318007)"]
+    RX["WeirReactive<br/>react() + Cron clock"]
+  end
+
+  subgraph Railway["Railway"]
+    Notifier["notifier<br/>watches vaults, sends email"]
+    DB[("Postgres<br/>email subscriptions")]
+  end
+
+  Anthropic["Anthropic API<br/>(Claude Haiku 5.5)"]
+  Brevo["Brevo<br/>(email API)"]
+  Owner["Owner inbox"]
+
+  Founder -->|"create, approve, deposit, schedule"| Site
+  Vendor -->|"file invoice / ask to be approved"| Site
+  Site -->|"signed transactions"| Factory
+  Site -->|"signed transactions"| Vault
+  Site -->|"sign-up, turn off"| Notifier
+  Site --> Api
+  Api --> Anthropic
+
+  Factory -->|"VaultCreated"| RX
+  Vault -->|"InvoiceQueued, ShortBy, NextDue, requests"| RX
+  USDC -->|"Transfer into vault"| RX
+  RX -->|"via callback proxy: settle, retryShort, runDue"| Proxy
+  Proxy --> Vault
+  Vault -->|"USDC payments"| Vendor
+
+  Notifier -->|"reads events"| Vault
+  Notifier --> DB
+  Notifier -->|"emails"| Brevo
+  Brevo --> Owner
+```
+
 ## How it works
 
 ```
