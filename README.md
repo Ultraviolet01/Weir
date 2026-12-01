@@ -4,9 +4,11 @@ Weir pays a company's bills with Reactive Network. Vendors the owner approved fi
 
 Not every vendor will file through the link: some send a PDF or a photo. The owner drops those into **Scan invoices**; Claude reads each one, matches the vendor to an approved payee, and flags anything odd (changed bank details, a vendor name that only resembles an approved one, a repeated invoice number, pressure to pay today, hidden instructions aimed at an AI). The checked invoices are filed for the vendors in one signature, and from there Reactive pays them like any other. Claude only ever advises; it never moves money.
 
+https://github.com/user-attachments/assets/019c7628-1da4-4929-ad1b-1e74ff719aa4
+
 - Site: https://tryweir.vercel.app
 - Buildathon: Reactive Omni Buildathon, track **Set It and Forget It**
-- Demo video (2 min 50 s, with a voice-over): https://youtu.be/gHsOfeOkCYw
+- Demo video: https://youtu.be/gHsOfeOkCYw
 - Email notices: the owner can have an email sent when a vendor asks to be approved, a bill waits, is paid, or the vault is short of cash (see **Vault** on the site)
 - Evidence: every transaction of a live end-to-end run, origin event to callback: [`docs/EVIDENCE.md`](docs/EVIDENCE.md)
 
