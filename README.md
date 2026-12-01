@@ -74,7 +74,7 @@ vault.runDue()  ◀── callback when due ────────────
    - "uses a slow clock while the next bill is far away and a faster one as it nears"
    - "refuses callbacks that are not from the proxy, or not from Weir's reactive contract"
 
-3. Run `cd web && npm test`. See 19 passing tests, 9 of them for the AI functions: vendor names matching apart from a legal suffix,: owner-only access, a hostile model answer clamped, duplicate and currency checks that do not depend on the model, and refusal of bad uploads before any AI call.
+3. Run `cd web && npm test`. See 19 passing tests, 9 of them for the AI functions: owner-only access, vendor names matching apart from a legal suffix, a hostile model answer clamped, duplicate and currency checks that do not depend on the model, and refusal of bad uploads before any AI call.
 4. Optional, with a key: `cd web && ANTHROPIC_KEY=… npx tsx scripts/scan-live.ts <vault> <owner key file>` reads the sample invoices and prints what Weir noticed.
 
 ## Deploy it (testnet)
