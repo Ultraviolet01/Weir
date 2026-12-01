@@ -605,3 +605,14 @@ details[open] > :not(summary) { animation: rise 0.35s var(--ease) both; }
 .docs ul.plain, .docs ol.plain { padding-left: 22px; display: grid; gap: 8px; }
 .docs code { font-family: var(--mono, ui-monospace, monospace); font-size: 0.9em; background: var(--surface-2, rgba(127,127,127,.12)); padding: 1px 6px; border-radius: 6px; }
 .steps-more { margin-top: 24px; }
+
+/* Documentation layout: contents on the left, text on the right */
+.docs-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 48px; max-width: 1100px; padding-top: 40px; padding-bottom: 96px; }
+.docs-toc { position: sticky; top: 96px; align-self: start; display: grid; gap: 10px; }
+.docs-toc a { color: var(--ink-2); text-decoration: none; font-size: 15px; }
+.docs-toc a:hover { color: var(--teal); }
+.docs-layout .docs { max-width: 760px; }
+.docs section { scroll-margin-top: 96px; padding-bottom: 8px; }
+.docs h3 { margin: 22px 0 8px; font-size: 17px; }
+.flow-diagram { overflow-x: auto; font-size: 12.5px; line-height: 1.5; background: var(--surface, rgba(127,127,127,.08)); border-radius: 12px; padding: 18px; color: var(--ink-2); }
+@media (max-width: 760px) { .docs-layout { grid-template-columns: 1fr; gap: 16px; } .docs-toc { position: static; grid-auto-flow: column; overflow-x: auto; } }

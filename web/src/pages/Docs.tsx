@@ -2,8 +2,19 @@ import { Addr, ThemeToggle } from "../components.tsx";
 import { EXPLORER, FACTORY, REACTIVE, REACTSCAN, USDC } from "../config.ts";
 
 const GITHUB = "https://github.com/Ultraviolet01/Weir";
+const CALLBACK_PROXY = "0x775c9B990ADe401060B78D0e98684eEf8d2466C1";
+const BRIDGE = "0xea58fcA6849d79EAd1f26608855c2D6407d54Ce2";
 
-/** What Weir does and how, written from how the contracts and the app actually behave. */
+const SECTIONS = [
+  ["overview", "Overview"],
+  ["architecture", "Architecture"],
+  ["roadmap", "Roadmap"],
+  ["start", "Getting started"],
+  ["features", "Core features"],
+  ["faq", "FAQs & troubleshooting"],
+];
+
+/** The documentation: what Weir is, how it works, where it is going, and how to use it. */
 export default function Docs() {
   return (
     <div>
@@ -17,60 +28,156 @@ export default function Docs() {
           <a className="btn ghost pill-btn" href="#/start">Get started</a>
         </nav>
       </header>
-      <main className="wrap docs">
-        <h1>How Weir works</h1>
-        <p className="lead">Weir is a vault for a company's USDC and a set of rules for who it pays. A contract on Reactive Network watches the vault and pays bills that follow the rules, with nobody running a server. One person can set it up with no contract experience: connect a wallet, create a vault, approve a vendor, set a limit. After that, bills pay themselves.</p>
+      <div className="wrap docs-layout">
+        <nav className="docs-toc" aria-label="Documentation">
+          {SECTIONS.map(([id, label]) => (
+            <a key={id} href="#/docs" onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>{label}</a>
+          ))}
+        </nav>
+        <main className="docs">
+          <section id="overview">
+            <h1>Weir documentation</h1>
+            <p className="lead">Weir pays a company's bills in USDC by itself, within rules the owner sets. Vendors the owner approved file invoices into a vault. A contract on Reactive Network sees each one and pays it if it passes the rules. Anything else waits for the owner, with the reason.</p>
 
-        <h2>The three contracts</h2>
-        <ul className="plain">
-          <li><b>WeirVault</b> (Unichain Sepolia). One per company. Holds the USDC. Only the owner can take money out or change a rule. It also files, checks and pays invoices.</li>
-          <li><b>WeirFactory</b> (Unichain Sepolia). Creates vaults and lets everyone verify that a vault is a real Weir vault. <Addr a={FACTORY ?? ""} /></li>
-          <li><b>WeirReactive</b> (Reactive Lasna). Subscribes to the vaults' events and calls them back. It is the "pays on time" part. <Addr a={REACTIVE ?? ""} /></li>
-        </ul>
-        <p>USDC is Circle's test token on Unichain Sepolia: <Addr a={USDC ?? ""} />. Reactive's callback proxy delivers the calls: <a href={`${EXPLORER}/address/0x775c9B990ADe401060B78D0e98684eEf8d2466C1`}>0x775c…66C1</a>. Follow the reactions on <a href={REACTSCAN}>Reactscan</a>.</p>
+            <h2>The problem</h2>
+            <p>A small team paying vendors in stablecoins has two bad options. Either someone signs every payment by hand, which is slow and easy to forget, or the company hands a bot a key, which is a risk. And a public invoice link can be spammed by anyone who finds it.</p>
 
-        <h2>One bill, start to finish</h2>
-        <ol className="plain">
-          <li>The owner approves a vendor's wallet. Only approved wallets can file an invoice, so a link posted anywhere cannot be spammed.</li>
-          <li>The vendor opens the owner's invoice link and files an invoice for an amount and a reference. The vault checks it is under your line and emits <code>InvoiceQueued</code>.</li>
-          <li>Reactive sees that event and calls <code>settle</code> on the vault. The vault checks everything again: payee approved, under the line, under the daily cap, payments not paused, and enough cash left after the reserve. If all pass, it sends the USDC.</li>
-          <li>Anything that fails waits, with the reason attached: over the line, over the daily cap, not enough funds, not approved yet. The owner can pay it now, reject it, or schedule it.</li>
-        </ol>
+            <h2>What Weir does</h2>
+            <ul className="plain">
+              <li><b>Only approved vendors can file.</b> A wallet that is not approved is refused by the vault. It can only ask the owner to approve it.</li>
+              <li><b>Rules decide the rest.</b> A per-payment line, a daily cap and a reserve. A bill under the line is paid at once. A bill over it waits for the owner.</li>
+              <li><b>Reactive does the paying.</b> There is no server and no bot. Reactive calls the vault back, and the vault checks every rule again before it sends USDC.</li>
+            </ul>
 
-        <h2>The rules you set</h2>
-        <ul className="plain">
-          <li><b>Line</b>: the most one payment can be without you.</li>
-          <li><b>Daily cap</b>: the most paid in one day (UTC). A bill blocked only by the cap is scheduled for after midnight.</li>
-          <li><b>Reserve</b>: cash the vault always keeps. A bill is paid only if the balance stays above it afterwards.</li>
-          <li><b>Pause</b>: stops all automatic payments at once.</li>
-        </ul>
+            <h2>Vision</h2>
+            <p>A treasury that runs itself inside rules its owner chose, so the owner signs once to set a rule and only steps in when a rule says a person should. Set it, forget it, and see every payment on the record.</p>
+          </section>
 
-        <h2>Paying later, and every week</h2>
-        <p>On a waiting bill the owner can say "pay it on this date" or "pay it as soon as we can cover it and keep the reserve". A deposit alone then triggers the payment, because Reactive watches USDC transfers into the vault. Recurring bills use Reactive's own clock, which is switched on only while something is due, so an idle vault costs nothing.</p>
+          <section id="architecture">
+            <h2>Architecture</h2>
+            <p>Three contracts, two chains. The vault and the factory live on Unichain Sepolia, where the money and the invoices are. The reactive contract lives on Reactive Lasna, where it watches the vault's events and decides when to call it back.</p>
+            <pre className="flow-diagram">{`Unichain Sepolia (money and invoices)            Reactive Lasna (watches and decides)
+--------------------------------------            ------------------------------------
+WeirFactory.createVault   -- VaultCreated -->     WeirReactive.react
+                                                    subscribes to that vault and to
+                                                    USDC transfers into it
+Vendor: vault.fileInvoice -- InvoiceQueued -->    WeirReactive.react
+                                                    asks for a callback
+vault.settle(id)  <-- callback proxy -------------- pays it if the rules pass
+  checks: approved payee, under the line,
+  inside the daily cap, cash above the reserve,
+  not paused
 
-        <h2>What Reactive can and cannot do</h2>
-        <p>The vault accepts calls only from Reactive's callback proxy, and only for the reactive contract Weir deployed. The three calls it can make are <code>settle</code>, <code>retryShort</code> and <code>runDue</code>, and each one repeats every check. It cannot approve a payee, change a limit, release a bill early or withdraw. Those are owner-only.</p>
+Vault short of cash  -- ShortBy -->               remembers the vault is short
+USDC deposit         -- Transfer -->              callback vault.retryShort()
 
-        <h2>Vendors who are not approved yet</h2>
-        <p>A wallet that is not approved cannot file an invoice. It can send a request with a name and a note, which shows up under Payees for the owner to approve or dismiss. At most 10 wait at once, one per wallet, and the owner can turn requests off.</p>
+Scheduled or recurring bill -- NextDue(at) -->    subscribes to a clock tick only while
+                                                    something is due, then calls
+vault.runDue() when it is due                     the vault and drops the tick when idle`}</pre>
 
-        <h2>Invoices that arrive as files</h2>
-        <p>Some vendors email a PDF or a photo instead of using the link. On the Invoices page the owner can scan them: drop in one or many files and Claude reads the vendor, amount and invoice number. Weir then checks the result itself, because the model is only a reader:</p>
-        <ul className="plain">
-          <li>The vendor must match an approved payee, apart from a suffix like "Ltd".</li>
-          <li>A repeat of an invoice number from the same payee is held, and the vault refuses it anyway.</li>
-          <li>Documents that say bank details changed, press for urgency, or talk to an AI are held and cannot be filed from the scan.</li>
-        </ul>
-        <p>The owner ticks what looks right and signs once. The vault files them for the vendors, each checked again against the approved list. "Ask Weir about this" on a waiting invoice or a request writes a short plain-English note. It is advice only: it never signs, pays or approves anything. Reading and notes use Claude Haiku 5.5 through a server function, so the key is never in your browser, and only the vault's owner can call it.</p>
+            <h3>The three contracts</h3>
+            <ul className="plain">
+              <li><b>WeirVault</b> (Unichain Sepolia). One per company. Holds the USDC. Only the owner changes rules or takes money out. It also files, checks and pays invoices.</li>
+              <li><b>WeirFactory</b> (Unichain Sepolia). Creates vaults and lets anyone check that a vault is a real Weir vault. <Addr a={FACTORY ?? ""} /></li>
+              <li><b>WeirReactive</b> (Reactive Lasna). Watches the vaults and calls them back. <Addr a={REACTIVE ?? ""} /></li>
+            </ul>
+            <p>The callback proxy that delivers Reactive's calls is <Addr a={CALLBACK_PROXY} />. USDC is Circle's test token on Unichain Sepolia: <Addr a={USDC ?? ""} />. Follow the reactions on <a href={REACTSCAN}>Reactscan</a> and the vault's transactions on <a href={EXPLORER}>the explorer</a>.</p>
 
-        <h2>Try it</h2>
-        <ol className="plain">
-          <li>Get Unichain Sepolia ETH and USDC, then <a href="#/start">create your vault</a>.</li>
-          <li>Approve a vendor, deposit some USDC, and open your invoice link from another wallet.</li>
-          <li>File a small invoice and watch it paid within seconds. The Activity page links each step to the explorer.</li>
-        </ol>
-        <p className="muted">Testnet only. Weir is built for the Reactive Omni Buildathon. Source and run-it-yourself steps: <a href={GITHUB}>GitHub</a>.</p>
-      </main>
+            <h3>What the vault can and cannot do</h3>
+            <p>The vault accepts calls from Reactive's proxy only, and only for Weir's reactive contract. Those calls can pay a bill that already passed the rules. They cannot approve a vendor, change a limit, pause, or withdraw. Those are owner-only.</p>
+
+            <h3>Scheduling and the clock</h3>
+            <p>A bill can be paid on a date, or as soon as the vault can cover it and keep the reserve. Recurring bills run on Reactive's clock. The clock is switched on only while something is due, so an idle vault costs nothing. It speeds up as the next bill nears: about every 2 minutes within 15 minutes, every 17 minutes within 5 hours, and every 3 hours beyond that.</p>
+
+            <h3>The AI parts are advice only</h3>
+            <p>Claude reads invoice files and writes short notes. It never moves money. The vault's rules and the owner's signature decide every payment.</p>
+          </section>
+
+          <section id="roadmap">
+            <h2>Roadmap</h2>
+            <h3>Done (testnet)</h3>
+            <ul className="plain">
+              <li>Vault, factory and reactive contracts on Unichain Sepolia and Reactive Lasna, with 23 contract tests.</li>
+              <li>Approved-vendor filing, the line, the daily cap, the reserve, and access requests from unknown wallets.</li>
+              <li>Scheduled and recurring bills on Reactive's clock.</li>
+              <li>Invoice files and photos read by Claude, flagged, and filed for vendors in one signature.</li>
+              <li>An end-to-end recorded run: 26 of 26 checks passed on chain, with every transaction linked in the evidence file.</li>
+            </ul>
+            <h3>Next (proposed, not committed)</h3>
+            <ul className="plain">
+              <li>An independent security review of the contracts before any real money.</li>
+              <li>More than one owner, so one person cannot change the rules alone.</li>
+              <li>Vendors see the status of their own invoices.</li>
+            </ul>
+            <p className="muted">Weir is testnet only. It is not audited, and it should not hold real money.</p>
+          </section>
+
+          <section id="start">
+            <h2>Getting started</h2>
+            <h3>1. Connect a wallet</h3>
+            <p>Use MetaMask, or any wallet that supports Ethereum-style networks. Add Unichain Sepolia: chain ID <code>1301</code>, RPC <code>https://sepolia.unichain.org</code>, explorer <code>https://sepolia.uniscan.xyz</code>. Weir can also ask your wallet to switch networks; approve it.</p>
+            <h3>2. Get test ETH on Unichain Sepolia</h3>
+            <p>Use a Unichain Sepolia faucet. If it asks for a balance on mainnet first, send Ethereum Sepolia ETH to Unichain's bridge, <Addr a={BRIDGE} />, from the Sepolia network.</p>
+            <h3>3. Get test USDC</h3>
+            <p>Use Circle's faucet for Unichain Sepolia. The USDC contract is <Addr a={USDC ?? ""} />.</p>
+            <h3>4. Create your company</h3>
+            <p>Open <a href="#/start">Get started</a>, connect the wallet, and name the company. Creating the vault sends 0.002 ETH with it, which pays for Reactive's callbacks to that vault. You can top it up later on the Vault page.</p>
+            <h3>5. Set the rules and fund it</h3>
+            <p>On Rules, set the line (the most one payment can be without you), the daily cap, and the reserve. On Vault, deposit USDC and copy the invoice link.</p>
+            <h3>6. Approve a vendor and share the link</h3>
+            <p>On Payees, approve a vendor's wallet. Send the vendor your invoice link. When it files an invoice under the line, Reactive pays it within seconds.</p>
+          </section>
+
+          <section id="features">
+            <h2>Core features</h2>
+            <h3>Approve a vendor</h3>
+            <p>Payees, then Approve a vendor: enter a name and the wallet the vendor files from. A new wallet for the same vendor is a new payee, and it waits until you approve it.</p>
+            <h3>Invoices from the link</h3>
+            <p>The vendor opens your link, connects its wallet, and files an amount and a reference. Under the line, the vault pays it through Reactive. Over the line, or past the daily cap, it waits for you on Invoices.</p>
+            <h3>Pay, reject, or schedule a waiting bill</h3>
+            <p>On Invoices, select a waiting bill. Pay it now, reject it, or use Pay it later: on a date, or as soon as the vault can cover it and keep the reserve. A deposit alone can trigger the payment.</p>
+            <h3>Recurring bills</h3>
+            <p>On Recurring, add a bill with an amount and an interval. Reactive's clock pays it on time. Stop it at any time.</p>
+            <h3>Scan invoices that arrive as files</h3>
+            <p>On Invoices, click Scan invoices, drop in PDFs or photos, and check the table. Claude reads the vendor, amount and invoice number. Anything suspicious is held and cannot be filed from the scan. Tick the rest and File N invoices. One signature files them all.</p>
+            <h3>Ask Weir about this</h3>
+            <p>On a waiting invoice or an access request, Ask Weir writes a short plain-English note. It is advice only.</p>
+            <h3>Access requests</h3>
+            <p>An unapproved wallet can send you a name and a note, but no invoice. The request appears under Payees, with Approve and Dismiss. At most 10 wait at once, one per wallet, and you can turn requests off.</p>
+            <h3>Pause and reserve</h3>
+            <p>Pause stops all automatic payments at once. The reserve is cash the vault keeps back: a payment that would leave less than the reserve waits.</p>
+            <h3>Activity and reports</h3>
+            <p>Activity lists every payment with its transaction. The export menu downloads a treasury report in Excel.</p>
+            <h3>Staking, swapping, minting, governance</h3>
+            <p>Weir does none of these. It holds USDC for paying bills under rules. It has no tokens to stake or mint, no exchange, and no votes.</p>
+          </section>
+
+          <section id="faq">
+            <h2>FAQs &amp; troubleshooting</h2>
+            <h3>Why is my invoice waiting?</h3>
+            <ul className="plain">
+              <li><b>Not approved:</b> the vendor's wallet is not an approved payee. Approve it on Payees.</li>
+              <li><b>Over the line:</b> the bill is bigger than one payment may be. Pay it yourself, or schedule it.</li>
+              <li><b>Over the daily cap:</b> the day's total is used up. It is paid automatically after midnight UTC.</li>
+              <li><b>Not enough funds:</b> the vault cannot cover it and keep the reserve. Deposit more.</li>
+              <li><b>Paused:</b> payments are paused on Rules.</li>
+              <li><b>Scheduled for later:</b> it is paid on its date.</li>
+            </ul>
+            <h3>What about gas fees?</h3>
+            <p>Your own transactions (approving, filing, depositing) cost a little Unichain Sepolia ETH. Reactive's reactions and clock are paid by Weir's reactive contract, not by you. Callbacks that pay your bills are paid from the vault's own ETH, which is why a vault with no ETH stops receiving them. Top it up on the Vault page.</p>
+            <h3>I sent a transaction and nothing happened</h3>
+            <p>Wait about 10 seconds and refresh: the public RPC can lag behind. Then check the invoice's reason on Invoices or the transaction on Activity. If the invoice is not there, the transaction may have failed; the explorer shows why.</p>
+            <h3>The vendor says it is not approved</h3>
+            <p>Ask it to send a request from the link, with a name and a note. Approve it on Payees, then the vendor clicks "I've been approved: check again."</p>
+            <h3>The scan held my invoice</h3>
+            <p>Held means a flag was raised: changed bank details, a repeated invoice number, pressure to pay today, or text aimed at an AI. Confirm with the vendor through a channel you already trust before you file it. The file does not reach the vault from the scan.</p>
+            <h3>Old or missing history</h3>
+            <p>The public RPC serves about 3.5 days of event history in the dashboard. Older payments are still on chain in the explorer.</p>
+            <h3>Where do I report a problem?</h3>
+            <p>Open an issue on <a href={GITHUB}>GitHub</a>. Include the page, what you did, and the transaction hash if there is one.</p>
+          </section>
+        </main>
+      </div>
     </div>
   );
 }
