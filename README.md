@@ -74,7 +74,7 @@ vault.runDue()  ◀── callback when due ────────────
    - "uses a slow clock while the next bill is far away and a faster one as it nears"
    - "refuses callbacks that are not from the proxy, or not from Weir's reactive contract"
 
-3. Run `cd web && npm test`. See 18 passing tests, 8 of them for the AI functions: owner-only access, a hostile model answer clamped, duplicate and currency checks that do not depend on the model, and refusal of bad uploads before any AI call.
+3. Run `cd web && npm test`. See 19 passing tests, 9 of them for the AI functions: vendor names matching apart from a legal suffix,: owner-only access, a hostile model answer clamped, duplicate and currency checks that do not depend on the model, and refusal of bad uploads before any AI call.
 4. Optional, with a key: `cd web && ANTHROPIC_KEY=… npx tsx scripts/scan-live.ts <vault> <owner key file>` reads the sample invoices and prints what Weir noticed.
 
 ## Deploy it (testnet)
@@ -135,7 +135,7 @@ You need one key funded on two chains:
 |---|---|
 | Track: Set It and Forget It | An automation anyone can set up: approve vendors, set a line, a daily cap and a reserve; bills pay themselves |
 | Public, open-source repository | https://github.com/Ultraviolet01/weir, MIT licensed ([`LICENSE`](LICENSE)) |
-| Built during the event | One squashed history dated 1 December 2026, within 5 Nov to 5 Dec; Reactive's base contracts are copied unchanged as a dependency (`contracts/contracts/reactive-lib/`) |
+| Built during the event | Git history starts 30 November 2026, within 5 Nov to 5 Dec; Reactive's base contracts are copied unchanged as a dependency (`contracts/contracts/reactive-lib/`) |
 | Deployed contract addresses | The table above, and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) |
 | Transaction hashes showing the full loop, origin event to callback | The table above, and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) |
 | Demo video under 3 minutes | [`docs/weir-demo.mp4`](docs/weir-demo.mp4), 2 min 44 s |
