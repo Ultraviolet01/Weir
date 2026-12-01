@@ -48,8 +48,6 @@ vault.runDue()  ◀── callback when due ────────────
 | `contracts/contracts/WeirReactive.sol` | The reactive contract on Lasna: subscriptions, `react()`, callbacks, and a Cron tick it subscribes to only while a vault has something due |
 | `contracts/contracts/reactive-lib/` | Reactive's Omni base contracts (`AbstractReactive`, `AbstractCallback`), copied unchanged from `Reactive-Network/reactive-lib-omni` |
 | `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (23 tests) |
-| `contracts/scripts/loop-demo.cjs` | Creates a vault, approves a vendor, files an invoice and waits for Reactive's callback, on testnet |
-| `tools/demo/` | The recorded, asserted, live end-to-end run through the real site (`demo.cjs`), its video overlays, and the voice-over (`narration.py` speaks each caption, `voiceover.py` lays the narration onto the video) |
 | `docs/EVIDENCE.md`, `docs/sample-treasury-report.xlsx` | Transaction evidence and a sample Excel report from that run |
 | `contracts/scripts/deploy.cjs` | Deploys to Lasna and Unichain Sepolia and wires them together |
 | `web/` | Landing page, founder dashboard, vendor invoice page (React, Vite, viem) |
