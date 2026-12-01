@@ -160,6 +160,11 @@ export function onAccountsChanged(cb: (a: Address | undefined) => void): () => v
   return () => eth.removeListener?.("accountsChanged", f);
 }
 
+/** A plain-text signature from the connected wallet. No transaction, no gas. */
+export async function signText(account: Address, message: string): Promise<Hex> {
+  return wallet(account).signMessage({ account, message });
+}
+
 export async function connectedAccount(): Promise<Address | undefined> {
   try {
     const [a] = (await injected().request({ method: "eth_accounts" })) as Address[];
@@ -174,6 +179,7 @@ export type OwnerCall =
   | { fn: "setPayee"; args: [Address, boolean, string] }
   | { fn: "setLimits"; args: [bigint, bigint] }
   | { fn: "setReserve"; args: [bigint] }
+  | { fn: "fileMany"; args: [Address[], bigint[], string[]] }
   | { fn: "dismissRequest"; args: [Address] }
   | { fn: "setRequestsOpen"; args: [boolean] }
   | { fn: "authorize"; args: [bigint, bigint] }
@@ -290,6 +296,7 @@ const ERRORS: Record<string, string> = {
   NotOwner: "only the vault's owner can do that",
   NotApprovedPayee: "this wallet is not an approved payee of this company",
   RequestRefused: "this company is not taking requests from this wallet right now",
+  DuplicateInvoice: "that invoice number from this payee was already filed",
   NotWaiting: "that invoice is not waiting",
   BadInvoice: "the amount or reference is missing or too long",
   BadSchedule: "check the payee, amount and interval",

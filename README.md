@@ -2,6 +2,8 @@
 
 Weir pays a company's bills with Reactive Network. Vendors the owner approved file invoices straight to the company's vault on Unichain Sepolia; any other wallet is refused, so the invoice link cannot be spammed, but it can ask the owner to be approved (a name and a note, no invoice), and the owner is alerted. A reactive contract on Reactive Lasna sees each invoice within about a second and calls the vault back to pay it if it is under the owner's line. Bigger bills wait for the owner, who can pay them, or tell Reactive "pay this on a date" or "pay this as soon as we can cover it and still keep our reserve". Recurring bills are paid on Reactive's clock, a bill the daily cap held back is paid after midnight UTC, and a bill that was short of cash is paid as soon as the vault is topped up. No bot, no server.
 
+Not every vendor will file through the link: some send a PDF or a photo. The owner drops those into **Scan invoices**; Claude reads each one, matches the vendor to an approved payee, and flags anything odd (changed bank details, a vendor name that only resembles an approved one, a repeated invoice number, pressure to pay today, hidden instructions aimed at an AI). The checked invoices are filed for the vendors in one signature, and from there Reactive pays them like any other. Claude only ever advises; it never moves money.
+
 - Site: https://tryweir.vercel.app
 - Buildathon: Reactive Omni Buildathon, track **Set It and Forget It**
 - Demo video (2 min 46 s): [`docs/weir-demo.mp4`](docs/weir-demo.mp4)
@@ -44,17 +46,20 @@ vault.runDue()  ◀── callback when due ────────────
 | `contracts/contracts/WeirFactory.sol` | Creates one vault per company and emits `VaultCreated` |
 | `contracts/contracts/WeirReactive.sol` | The reactive contract on Lasna: subscriptions, `react()`, callbacks, and a Cron tick it subscribes to only while a vault has something due |
 | `contracts/contracts/reactive-lib/` | Reactive's Omni base contracts (`AbstractReactive`, `AbstractCallback`), copied unchanged from `Reactive-Network/reactive-lib-omni` |
-| `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (20 tests) |
+| `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (23 tests) |
 | `contracts/scripts/loop-demo.cjs` | Creates a vault, approves a vendor, files an invoice and waits for Reactive's callback, on testnet |
 | `tools/demo/` | The recorded, asserted, live end-to-end run through the real site (`demo.cjs`) and its video overlays |
 | `docs/EVIDENCE.md`, `docs/weir-demo.mp4`, `docs/sample-treasury-report.xlsx` | Transaction evidence, the demo video, a sample Excel report from that run |
 | `contracts/scripts/deploy.cjs` | Deploys to Lasna and Unichain Sepolia and wires them together |
 | `web/` | Landing page, founder dashboard, vendor invoice page (React, Vite, viem) |
+| `web/api/` | Two Vercel functions, `scan` (read one invoice document) and `note` (a short advisory note). They answer only the vault's owner, proved by a wallet signature, and keep the Anthropic key off the browser. `_core.ts` holds the logic; `core.test.ts` the tests |
+| `web/scripts/` | `scan-live.ts` and `note-live.ts`: run the AI code against the real key |
+| `docs/sample-invoices/`, `tools/sample-invoices.cjs` | Five sample invoices (two PDFs, two photos, one fraud attempt) and the script that makes them |
 
 ## Check it
 
 1. Run `npm run verify`. See `VERIFY PASSED: contracts and web`. It runs the contract tests and the web tests, then builds the site.
-2. Run `cd contracts && npm test`. See 20 passing tests, including:
+2. Run `cd contracts && npm test`. See 23 passing tests, including:
    - "pays an approved payee under the line through a Reactive callback"
    - "refuses an invoice from a wallet the owner has not approved: no spam"
    - "pays a short bill as soon as the vault is topped up"
@@ -64,8 +69,13 @@ vault.runDue()  ◀── callback when due ────────────
    - "pay this approved bill as soon as we can cover it and still keep the reserve"
    - "a bill scheduled for a date waits for it, then Reactive's clock pays it"
    - "an unapproved wallet can ask the owner for access, once, and the owner sees it"
+   - "the owner files scanned invoices for approved payees, in one transaction, and Reactive pays them"
+   - "the same invoice number from the same payee is refused, whoever files it"
    - "uses a slow clock while the next bill is far away and a faster one as it nears"
    - "refuses callbacks that are not from the proxy, or not from Weir's reactive contract"
+
+3. Run `cd web && npm test`. See 18 passing tests, 8 of them for the AI functions: owner-only access, a hostile model answer clamped, duplicate and currency checks that do not depend on the model, and refusal of bad uploads before any AI call.
+4. Optional, with a key: `cd web && ANTHROPIC_KEY=… npx tsx scripts/scan-live.ts <vault> <owner key file>` reads the sample invoices and prints what Weir noticed.
 
 ## Deploy it (testnet)
 
@@ -77,14 +87,16 @@ You need one key funded on two chains:
 | Reactive Lasna (5318007) | lREACT, about 3 | Send Sepolia ETH to the Reactive faucet: `0x9b9BB25f1A81078C544C829c5EB7822d747Cf434` on Ethereum Sepolia (1 ETH gives 100 lREACT) |
 
 1. Run `DEPLOYER_PRIVATE_KEY=0x… npm run deploy:testnet`. See the `WeirReactive` and `WeirFactory` addresses and the `watchFactory` transaction. They are also written to `contracts/deployment.testnet.json`.
-2. Run the site with `cd web && npm run dev` (for your own deployment, add `VITE_FACTORY_ADDRESS=<factory> VITE_REACTIVE_ADDRESS=<reactive>`). Open http://localhost:5173.
+2. The deploy writes the addresses to `web/src/deployment.json`, which the site and the AI functions both read. Run the site with `cd web && npm run dev`. Open http://localhost:5173. The dev server also serves `/api/scan` and `/api/note`.
+3. For the AI features, set `ANTHROPIC_API_KEY` (or `ANTHROPIC_KEY`) where the site runs: in Vercel, Project Settings, Environment Variables; locally, in your shell. Without a key the rest of Weir works and the AI panel says it is not set up.
 
 ## Use it (a founder)
 
 1. Open https://tryweir.vercel.app/#/start and connect a wallet on Unichain Sepolia.
 2. Create a company. See it open on its Overview.
 3. On **Payees**, approve a vendor's wallet. On **Vault**, deposit test USDC (Circle faucet, Unichain Sepolia) and copy the invoice link.
-4. Send the link to the vendor. A new vendor's request shows under **Needs you**: approve it on **Payees**. Paid invoices show on **Activity**, with "Paid alone" and the transaction. Waiting ones show on **Invoices**, where **Pay it later** schedules one for a date, or for when the vault can cover it and keep the **reserve** (set on **Rules**).
+4. Invoices that arrive as PDFs or photos: on **Invoices**, click **Scan invoices**, drop the files, check the table, and click **File N invoices** (one signature). Weir holds back anything suspicious, and **Ask Weir about this** on a waiting invoice or an access request gives a short note.
+5. Send the link to the vendors who will file themselves. A new vendor's request shows under **Needs you**: approve it on **Payees**. Paid invoices show on **Activity**, with "Paid alone" and the transaction. Waiting ones show on **Invoices**, where **Pay it later** schedules one for a date, or for when the vault can cover it and keep the **reserve** (set on **Rules**).
 
 ## Use it (a vendor)
 
@@ -135,6 +147,7 @@ You need one key funded on two chains:
 - Each callback is paid by the vault in Unichain Sepolia ETH. A vault with no ETH and some debt stops receiving callbacks until it is topped up (the Vault page shows the balance).
 - Reactive's Cron tick is billed whether or not anything is due, so the reactive contract subscribes only while some vault has something due, and picks the tick by how far away that is: about every 2 minutes within 15 minutes, every 17 minutes within 5 hours, every 3 hours beyond. A tick serves at most 10 vaults and reads every watched vault's due time, so a single reactive contract suits a few hundred vaults. Every Reactive reaction costs it about 0.025 lREACT on Lasna at today's gas price; keep it funded (send lREACT to it, or `depositTo` on the system contract).
 - A vault's callback can pay at most 8 scheduled invoices per call; the rest are served on the next tick.
+- The AI is advice. Its notes and flags never block or release a payment: the vault's rules and the owner's signature do. Documents are sent to Anthropic's API to be read and are not stored by Weir. PDFs up to about 3 MB, photos are shrunk to 1,600 px (HEIC: share as JPEG); at most 20 invoices are filed per signature, and at most 80 AI requests an hour per vault. Each invoice filed from a scan that is under the line makes Reactive react once (about 0.025 lREACT).
 - Access requests are the one thing a stranger can write to a vault: a name and a note, at most 10 pending, one per wallet. The owner can turn requests off on the Payees page.
 - An approved vendor can file as many invoices as it likes. The line and the daily cap bound what it can be paid without the owner, and the owner can remove its approval at any time.
 - Unichain Sepolia's public RPC serves logs for at most 1,000 blocks a request, so the dashboard reads history in 1,000-block ranges and shows the last 3.5 days or so.
@@ -148,6 +161,7 @@ You need one key funded on two chains:
 | `ethers` | The deploy script |
 | `viem` | Chain reads and writes in the site |
 | React, Vite | The site |
+| `@anthropic-ai/sdk` | The scan and note functions (Claude Sonnet 5.5 reads invoice documents; Claude Haiku 5.5 writes the notes) |
 | `exceljs` | The dashboard's Excel treasury report (loaded only when exporting) |
 | `three` | The landing page's 3D weir (loaded only on the landing page; a flat SVG shows without WebGL) |
 | Fraunces, Hanken Grotesk, Geist Mono (Google Fonts, OFL) | The site's type |

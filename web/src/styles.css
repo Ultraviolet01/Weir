@@ -579,3 +579,19 @@ details[open] > :not(summary) { animation: rise 0.35s var(--ease) both; }
 .pay-later .seg button.on, .pay-later .seg button[aria-checked="true"] { background: var(--surface); color: var(--ink); }
 .pay-later .inline-label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .pay-later p { margin: 0; }
+
+.scan-drop { display: grid; justify-items: center; gap: 6px; padding: 28px 18px; border: 2px dashed var(--line-2); border-radius: 14px; background: var(--surface); cursor: pointer; text-align: center; transition: border-color .2s var(--ease), background .2s var(--ease), transform .2s var(--ease); }
+.scan-drop svg { width: 30px; height: 30px; color: var(--teal); }
+.scan-drop:hover, .scan-drop.over, .scan-drop:focus-visible { border-color: var(--teal); background: var(--teal-tint); outline: none; }
+.scan-drop.over { transform: scale(1.01); }
+.scan-table td { vertical-align: top; }
+.scan-table input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--teal); }
+.scan-table select { width: 100%; min-width: 150px; }
+.scan-table input:not([type="checkbox"]) { width: 100%; min-width: 100px; }
+.scan-table .amt-in { width: 92px; text-align: right; }
+.flag { display: block; font-size: 12.5px; line-height: 1.35; margin: 0 0 4px; padding: 3px 8px; border-radius: 8px; }
+.flag.warn { background: var(--brass-tint); color: var(--brass-ink); }
+.flag.stop { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.ai-note { margin: 6px 0 2px; }
+.ai-note p { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--teal-tint); color: var(--ink); line-height: 1.5; animation: pop-soft .3s var(--spring) both; }
+.ai-note .tag { margin-right: 6px; }

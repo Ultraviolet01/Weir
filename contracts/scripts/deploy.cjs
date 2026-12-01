@@ -45,7 +45,9 @@ async function main() {
   console.log("watchFactory tx", w.hash);
   const out = { network: "testnet", reactive: reactive.target, factory: factory.target, factoryBlock, usdc: USDC, callbackProxy: CALLBACK_PROXY };
   fs.writeFileSync(path.join(__dirname, "..", "deployment.testnet.json"), JSON.stringify(out, null, 2) + "\n");
-  console.log("wrote contracts/deployment.testnet.json");
+  // The site and its serverless functions read the same addresses.
+  fs.writeFileSync(path.join(__dirname, "..", "..", "web", "src", "deployment.json"), JSON.stringify(out, null, 2) + "\n");
+  console.log("wrote contracts/deployment.testnet.json and web/src/deployment.json");
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

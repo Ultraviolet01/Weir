@@ -2,6 +2,7 @@ import { useState } from "react";
 import { isAddress, type Address } from "viem";
 import { Addr, Card, Empty, OwnerNote, PageHead, Pill } from "../components.tsx";
 import { useApp } from "../state.tsx";
+import { AiNote } from "../AiNote.tsx";
 
 function payeeFromHash(): string {
   return new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("payee") ?? "";
@@ -32,6 +33,7 @@ export default function Payees() {
                   </span>
                 </div>
                 {r.note && <p className="row-sub">"{r.note}"</p>}
+                <AiNote kind="request" data={{ name: r.name, note: r.note, wallet: r.wallet, approvedPayees: data.payees.filter((p) => p.approved).map((p) => p.name), pendingRequests: data.requests.length }} />
               </li>
             ))}
           </ul>

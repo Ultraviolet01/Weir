@@ -149,6 +149,30 @@ describe("Weir on Reactive", function () {
     await expect(vault.connect(signers[16]).requestAccess("W16", "")).to.be.revertedWithCustomError(vault, "RequestRefused");
   });
 
+  it("the owner files scanned invoices for approved payees, in one transaction, and Reactive pays them", async function () {
+    const tx = await vault.fileMany([vendor.address, vendor.address], [usd(1), usd(2)], ["PDF-1 March hosting", "PDF-2 April hosting"]);
+    await expect(tx).to.emit(vault, "InvoiceFiledByOwner").withArgs(0n);
+    const before = await usdc.balanceOf(vendor.address);
+    const calls = await relay(tx);
+    expect(calls.filter((c) => c === vault.interface.getFunction("settle").selector).length).to.equal(2);
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(3));
+    expect((await vault.getInvoice(1)).ref).to.equal("PDF-2 April hosting");
+  });
+
+  it("only the owner can file for a payee, and only for an approved one", async function () {
+    await expect(vault.connect(vendor).fileMany([vendor.address], [usd(1)], ["x"])).to.be.revertedWithCustomError(vault, "NotOwner");
+    await expect(vault.fileMany([stranger.address], [usd(1)], ["x"])).to.be.revertedWithCustomError(vault, "NotApprovedPayee");
+    await expect(vault.fileMany([], [], [])).to.be.revertedWithCustomError(vault, "BadInvoice");
+  });
+
+  it("the same invoice number from the same payee is refused, whoever files it", async function () {
+    await vault.connect(vendor).fileInvoice(usd(1), "INV-204");
+    await expect(vault.connect(vendor).fileInvoice(usd(1), "INV-204")).to.be.revertedWithCustomError(vault, "DuplicateInvoice");
+    await expect(vault.fileMany([vendor.address], [usd(1)], ["INV-204"])).to.be.revertedWithCustomError(vault, "DuplicateInvoice");
+    await vault.connect(vendor).fileInvoice(usd(1), ""); // no number: nothing to compare
+    await vault.connect(vendor).fileInvoice(usd(1), ""); 
+  });
+
   it("an invoice already queued waits if the owner removes the payee before Reactive pays", async function () {
     const tx = await vault.connect(vendor).fileInvoice(usd(4), "INV-2");
     await vault.setPayee(vendor.address, false, "Northwind Hosting");

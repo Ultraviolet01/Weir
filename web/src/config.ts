@@ -1,5 +1,6 @@
 import { hardhat, unichainSepolia } from "viem/chains";
 import type { Address, Chain } from "viem";
+import deployment from "./deployment.json";
 
 // import.meta.env exists under Vite only; tests run under plain Node.
 const env: Record<string, string | undefined> = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
@@ -11,7 +12,7 @@ const NETS: Record<NetName, { chain: Chain; rpc: string; explorer?: string; labe
   testnet: {
     chain: unichainSepolia, rpc: "https://sepolia.unichain.org", explorer: "https://sepolia.uniscan.xyz", label: "Unichain Sepolia",
     usdc: "0x31d0220469e10c4E71834a79b1f276d740d3768F",
-    factory: "0x077fAfd73c6b6a913CA8eCB6781cCaF75f608e77", reactive: "0x09DA46e1b2C13b87337CfF56d1302aC40C7fcD85",
+    factory: deployment.factory as Address, reactive: deployment.reactive as Address,
   },
   local: { chain: hardhat, rpc: "http://127.0.0.1:8545", label: "Local chain" },
 };

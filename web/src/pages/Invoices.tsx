@@ -1,4 +1,6 @@
 import { useState } from "react";
+import ScanPanel from "./Scan.tsx";
+import { AiNote } from "../AiNote.tsx";
 import { Addr, Amount, Card, Empty, Glider, Icon, OwnerNote, PageHead, Pill, href, relTime } from "../components.tsx";
 import { NET_LABEL, TOKEN_SYMBOL } from "../config.ts";
 import { money, num, payeeLabel, REASON_TEXT, scheduledNote, STATUS_TEXT, waiting } from "../model.ts";
@@ -10,6 +12,7 @@ export default function Invoices() {
   const { data, sign, busy, isOwner } = useApp();
   const [tab, setTab] = useState<"waiting" | "scheduled" | "all">("waiting");
   const [sel, setSel] = useState<bigint | null>(null);
+  const [scanning, setScanning] = useState(false);
   if (!data) return null;
   const open = waiting(data);
   const scheduled = data.invoices.filter((v) => v.status === "Scheduled");
@@ -19,9 +22,11 @@ export default function Invoices() {
   return (
     <div className="page">
       <PageHead title="Invoices" sub={open.length ? `${open.length} waiting for you` : "Nothing waiting for you"}>
+        <button className="btn" onClick={() => setScanning((s) => !s)}><Icon name="doc" />Scan invoices</button>
         <a className="btn ghost" href={href("vault")}>Invoice link</a>
       </PageHead>
       <OwnerNote />
+      {scanning && <ScanPanel onClose={() => setScanning(false)} />}
       <div className="grid g-approvals">
         <section className="card flush queue">
           <Glider className="glider-q" selector='.q[aria-current="true"]' />
@@ -82,6 +87,9 @@ export default function Invoices() {
               </>
             )}
             {(current.status === "Waiting" || current.status === "Short") && (
+              <AiNote kind="invoice" data={noteData(data, current)} />
+            )}
+            {(current.status === "Waiting" || current.status === "Short") && (
               <PayLater invoice={current} reserve={data.reserve} />
             )}
             {(current.status === "Waiting" || current.status === "Short") && (
@@ -104,6 +112,18 @@ export default function Invoices() {
       </div>
     </div>
   );
+}
+
+/** The facts the AI note is written from: the invoice, the rules, and what this payee did before. */
+function noteData(d: VaultData, v: InvoiceView): Record<string, unknown> {
+  const mine = d.invoices.filter((i) => i.payee.toLowerCase() === v.payee.toLowerCase() && i.id !== v.id).slice(0, 8);
+  return {
+    payee: v.payeeName || "unnamed", payeeApproved: d.payees.find((p) => p.address.toLowerCase() === v.payee.toLowerCase())?.approved ?? false,
+    amountUsdc: Number(v.amount) / 1e6, reference: v.ref, status: v.status, whyItWaits: v.reason,
+    lineUsdc: Number(d.line) / 1e6, dailyCapUsdc: Number(d.dailyCap) / 1e6, reserveUsdc: Number(d.reserve) / 1e6, vaultBalanceUsdc: Number(d.balance) / 1e6,
+    earlierInvoicesFromThisPayee: mine.map((i) => ({ amountUsdc: Number(i.amount) / 1e6, status: i.status, reference: i.ref })),
+    approvedPayees: d.payees.filter((p) => p.approved).map((p) => p.name),
+  };
 }
 
 /** Pay a waiting bill later: on a date, or as soon as the vault can cover it and keep the reserve. */

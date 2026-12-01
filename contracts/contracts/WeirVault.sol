@@ -75,6 +75,7 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     mapping(address => bool) public dismissed;
     mapping(address => string) public requestName;
     mapping(address => string) public requestNote;
+    mapping(bytes32 => bool) internal _refUsed;
 
     mapping(address => string) public payeeName;
     mapping(address => bool) public approved;
@@ -99,6 +100,7 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     event InvoiceRejected(uint256 indexed id);
     event InvoiceScheduled(uint256 indexed id, uint64 payAfter, bool byOwner, Reason reason);
     event ReserveSet(uint256 reserve);
+    event InvoiceFiledByOwner(uint256 indexed id);
     event AccessRequested(address indexed wallet, string name, string note);
     event AccessDismissed(address indexed wallet);
     event RequestsOpen(bool open);
@@ -114,6 +116,7 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     error NotOwner();
     error NotApprovedPayee();
     error RequestRefused();
+    error DuplicateInvoice();
     error BadInvoice();
     error NotWaiting();
     error BadSchedule();
@@ -140,15 +143,37 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     /// @notice An approved vendor files an invoice from the wallet it wants paid.
     /// Wallets the owner has not approved are refused, so the invoice link cannot be spammed.
     function fileInvoice(uint128 amount, string calldata ref) external returns (uint256 id) {
-        if (!approved[msg.sender]) revert NotApprovedPayee();
+        id = _file(msg.sender, amount, ref);
+    }
+
+    /// @notice The owner files invoices that reached them some other way (a PDF, a photo, an email) for
+    /// approved payees, in one transaction. They go through the same checks and the same Reactive
+    /// callbacks as an invoice the vendor filed itself. At most 20 at a time.
+    function fileMany(address[] calldata payees_, uint128[] calldata amounts, string[] calldata refs) external onlyOwner {
+        uint256 n = payees_.length;
+        if (n == 0 || n > 20 || amounts.length != n || refs.length != n) revert BadInvoice();
+        for (uint256 i; i < n; i++) {
+            uint256 id = _file(payees_[i], amounts[i], refs[i]);
+            emit InvoiceFiledByOwner(id);
+        }
+    }
+
+    function _file(address payee, uint128 amount, string memory ref) internal returns (uint256 id) {
+        if (!approved[payee]) revert NotApprovedPayee();
         if (amount == 0 || bytes(ref).length > 140) revert BadInvoice();
+        // The same invoice number from the same payee is never filed (or paid) twice.
+        if (bytes(ref).length != 0) {
+            bytes32 k = keccak256(abi.encode(payee, ref));
+            if (_refUsed[k]) revert DuplicateInvoice();
+            _refUsed[k] = true;
+        }
         id = _invoices.length;
-        _invoices.push(Invoice(msg.sender, amount, uint64(block.timestamp), Status.None, Reason.None, ref));
-        emit InvoiceFiled(id, msg.sender, amount, ref);
-        Reason r = _gate(msg.sender, amount);
+        _invoices.push(Invoice(payee, amount, uint64(block.timestamp), Status.None, Reason.None, ref));
+        emit InvoiceFiled(id, payee, amount, ref);
+        Reason r = _gate(payee, amount);
         if (r == Reason.None) {
             _invoices[id].status = Status.Queued;
-            emit InvoiceQueued(id, msg.sender, amount);
+            emit InvoiceQueued(id, payee, amount);
         } else {
             _wait(id, r);
         }
