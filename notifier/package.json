@@ -1,0 +1,19 @@
+{
+  "name": "weir-notifier",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Emails a vault's owner when a vendor asks to be approved, a bill waits, a bill is paid, or a vault is short of cash",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/notifier.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "nodemailer": "^10.6.2",
+    "pg": "^8.13.0",
+    "viem": "^2.21.0"
+  }
+}
