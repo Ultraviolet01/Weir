@@ -47,11 +47,16 @@ test("checks that do not depend on the model: duplicate, currency, no number, un
   const known = [{ payee: PAYEES[0].address, ref: "inv-204" }];
   const dup = shapeScan(GOOD, PAYEES, known);
   assert.ok(dup.flags.some((f) => f.level === "stop" && /already filed/.test(f.text)));
-  const eur = shapeScan({ ...GOOD, currency: "EUR", invoice_number: null, payee_index: null }, PAYEES, []);
+  const eur = shapeScan({ ...GOOD, vendor: "Someone Else", currency: "EUR", invoice_number: null, payee_index: null }, PAYEES, []);
   assert.ok(eur.flags.some((f) => /in EUR/.test(f.text)));
   assert.ok(eur.flags.some((f) => /No invoice number/.test(f.text)));
   assert.ok(eur.flags.some((f) => /not one of your approved payees/.test(f.text)));
   assert.equal(eur.payeeIndex, null);
+});
+
+test("a legal suffix does not break a match, a different name does", () => {
+  assert.equal(shapeScan({ ...GOOD, vendor: "Northwind Hosting Ltd.", payee_index: null }, PAYEES, []).payeeIndex, 0);
+  assert.equal(shapeScan({ ...GOOD, vendor: "Northwind Hosting Group", payee_index: null }, PAYEES, []).payeeIndex, null);
 });
 
 test("changed bank details and suspicious documents are stop flags", () => {

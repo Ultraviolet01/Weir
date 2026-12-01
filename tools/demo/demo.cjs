@@ -48,7 +48,7 @@ const labelAbi = parseAbi([
   "function createVault(string,uint256,uint256) payable", "function transfer(address,uint256)", "function setPayee(address,bool,string)",
   "function setReserve(uint256)", "function setLimits(uint256,uint256)", "function fileInvoice(uint128,string)", "function requestAccess(string,string)",
   "function authorize(uint256,uint64)", "function addSchedule(address,uint128,uint32,uint64,string)", "function reject(uint256)", "function release(uint256)",
-  "function dismissRequest(address)", "function setPaused(bool)",
+  "function dismissRequest(address)", "function setPaused(bool)", "function fileMany(address[],uint128[],string[])",
 ]);
 const SEL = {};
 for (const it of labelAbi) SEL[toFunctionSelector(it)] = it.name;
@@ -89,6 +89,7 @@ const txs = [];
     if (method === "eth_requestAccounts" || method === "eth_accounts") return [a.address];
     if (method === "eth_chainId") return "0x515";
     if (method === "wallet_switchEthereumChain" || method === "wallet_addEthereumChain") return null;
+    if (method === "personal_sign") return a.signMessage({ message: { raw: params[0] } });
     if (method === "eth_sendTransaction") {
       const t = params[0];
       const hash = await wcs[who].sendTransaction({ to: t.to, data: t.data, value: t.value ? BigInt(t.value) : undefined, gas: t.gas ? BigInt(t.gas) * 2n : undefined });
@@ -133,8 +134,8 @@ const txs = [];
   await cap("One transaction creates the vault. **Reactive starts watching it** by itself.", 2800);
   await type("input[placeholder='Acme Studio']", "Acme Studio");
   const inputs = page.locator(".start-card form.form input");
-  await type(inputs.nth(1), "2"); await type(inputs.nth(2), "10");
-  await cap("Your **line**: 2 USDC a payment. Your **daily cap**: 10 USDC.", 2600);
+  await type(inputs.nth(1), "2"); await type(inputs.nth(2), "20");
+  await cap("Your **line**: 2 USDC a payment. Your **daily cap**: 20 USDC.", 2600);
   await click("text=Create my company");
   const created = await Promise.race([page.waitForURL(/vault=0x/, { timeout: 120000 }).then(() => "ok"), page.waitForSelector(".start .error", { timeout: 120000 }).then(async (el) => "ERR: " + (await el.textContent()))]);
   if (created !== "ok") { await page.screenshot({ path: OUT + "/fail.png" }); throw new Error("create vault failed: " + created); }
@@ -167,9 +168,9 @@ const txs = [];
   await sleep(1000);
   await go(`#/app/vault?vault=${V}`);
   await cap("Fund the vault with USDC. Only your wallet can take it out.", 2300);
-  await type("input[aria-label='Deposit amount']", "6");
+  await type("input[aria-label='Deposit amount']", "8");
   await click("text=Sign: deposit");
-  ok("deposit 6 USDC", /done/.test(await toast()));
+  ok("deposit 8 USDC", /done/.test(await toast()));
   await sleep(1500);
 
   // ================================================================ 3. UNKNOWN VENDOR
@@ -216,8 +217,34 @@ const txs = [];
   ok("Reactive paid the approved invoice", STATUS[i0.status] === "Paid", `${secs}s end to end`);
   await cap("**Paid.** The vault filed it, Reactive saw the event and called back. Nobody signed.", 3600);
 
+  // ================================================================ 5. INVOICES THAT ARRIVE AS FILES (AI)
+  await chapter(5, "Invoices that arrive as files");
+  await as("F");
+  await go(`#/app/invoices?vault=${V}`);
+  await sleep(1200);
+  await cap("Not every vendor uses the link. Some **email a PDF or a photo**.", 2800);
+  await click("button:has-text('Scan invoices')");
+  await sleep(600);
+  const DOCS = "/home/user/weir/docs/sample-invoices";
+  const files = fs.readdirSync(path.join(ROOT, "docs", "sample-invoices")).sort().map((f) => path.join(ROOT, "docs", "sample-invoices", f));
+  const scanStart = Date.now() - t0;
+  await page.setInputFiles(".scan-drop input[type=file]", files);
+  await cap("Drop them in. **Claude reads each one**: vendor, amount, invoice number.", 2200);
+  await page.waitForFunction(() => document.querySelectorAll(".scan-table tbody tr").length === 5 && ![...document.querySelectorAll(".scan-table tbody tr")].some((r) => /Reading/.test(r.textContent)), null, { timeout: 150000 });
+  const scanEnd = Date.now() - t0;
+  await sleep(700);
+  const srows = await page.$$eval(".scan-table tbody tr", (trs) => trs.map((t) => ({ doc: t.querySelector("b")?.textContent, ticked: t.querySelector("input[type=checkbox]")?.checked, disabled: t.querySelector("input[type=checkbox]")?.disabled, held: /Held/.test(t.textContent) })));
+  ok("the scan reads all five files and ticks only the safe, matched ones", srows.filter((r) => r.ticked).length === 2 && srows.find((r) => /302-new-bank/.test(r.doc))?.held && srows.find((r) => /brightside/.test(r.doc))?.disabled, srows.map((r) => `${r.doc}:${r.ticked ? "ticked" : r.held ? "held" : "off"}`).join(" "));
+  await page.locator(".scan-table tbody tr", { hasText: "new-bank" }).scrollIntoViewIfNeeded();
+  await cap("A **changed-bank-details** invoice with a hidden note aimed at the AI: **held**. The unknown vendor is unmatched. The repeat is caught.", 4200);
+  await click(".sign-bar button.btn:has-text('File 2 invoices')");
+  ok("file the two checked invoices in one signature", /done/.test(await toast()));
+  const scanned = await waitUntil(async () => (await inv(V, 1)).status === 4 && (await inv(V, 2)).status === 4, 90000, 2000);
+  ok("Reactive paid both scanned invoices (no vendor signed anything)", scanned);
+  await cap("Filed for the vendors in **one signature**. Reactive pays them like any other.", 3000);
+
   // ================================================================ 5. OVER THE LINE
-  await chapter(5, "Over your line: you decide, once");
+  await chapter(6, "Over your line: you decide, once");
   await as("G");
   await go(`#/send/${V}`);
   await sleep(1500);
@@ -225,33 +252,37 @@ const txs = [];
   await type("input[placeholder='INV-204, March hosting']", "INV-9 catering", 30);
   await click("text=File invoice");
   await page.waitForSelector(".send-result", { timeout: 120000 });
-  const i1 = await inv(V, 1);
+  const i1 = await inv(V, 3);
   ok("an over-the-line invoice waits for the owner", STATUS[i1.status] === "Waiting", STATUS[i1.status]);
   await cap("**4 USDC is over the line.** It waits for the founder, with the reason.", 3000);
   await as("F");
   await go(`#/app/invoices?vault=${V}`);
   await sleep(1200);
   await click(".queue .q");
+  await click(".ai-note button");
+  await page.waitForSelector(".ai-note p", { timeout: 90000 });
+  ok("Ask Weir writes a plain-English note on the waiting invoice", (await page.locator(".ai-note p").textContent()).length > 60);
+  await cap("**Ask Weir**: a short note, written by AI. **Advice only.**", 3200);
   await cap("Instead of paying by hand: **pay it as soon as we can cover it, keeping the reserve.**", 3200);
   await click(".pay-later button:has-text('Schedule it')");
   ok("scheduled 'as soon as we can cover it'", /done/.test(await toast()));
   await sleep(1500);
-  const i1b = await inv(V, 1);
-  ok("it is Scheduled and short (4 + 3 reserve > 5 in the vault)", STATUS[i1b.status] === "Scheduled" && i1b.reason === 4, `${STATUS[i1b.status]} reason ${i1b.reason}`);
-  await cap("The vault holds 5. It needs **4 + 3 reserve = 7**. So it waits.", 3200);
+  const i1b = await inv(V, 3);
+  ok("it is Scheduled and short (4 + 3 reserve > what the vault holds)", STATUS[i1b.status] === "Scheduled" && i1b.reason === 4, `${STATUS[i1b.status]} reason ${i1b.reason}`);
+  await cap("It needs **4 + 3 reserve = 7**. The vault holds less. So it waits.", 3200);
   await go(`#/app/vault?vault=${V}`);
-  await type("input[aria-label='Deposit amount']", "6");
+  await type("input[aria-label='Deposit amount']", "8");
   await click("text=Sign: deposit");
-  ok("deposit 6 more USDC", /done/.test(await toast()));
+  ok("deposit 8 more USDC", /done/.test(await toast()));
   await cap("A deposit. **That alone triggers the payment.** No keeper, no bot.", 2600);
-  const paid1 = await waitUntil(async () => STATUS[(await inv(V, 1)).status] === "Paid", 90000, 2000);
+  const paid1 = await waitUntil(async () => STATUS[(await inv(V, 3)).status] === "Paid", 90000, 2000);
   ok("the deposit itself triggered Reactive to pay the waiting bill", paid1);
   await go(`#/app/overview?vault=${V}`); await sleep(500); await go(`#/app/invoices?vault=${V}`);
   await page.locator(".seg button:has-text('All')").click().catch(() => {});
   await cap("**Paid by Reactive.** The founder signed once, to set the rule.", 3200);
 
   // ================================================================ 6. DATE + RECURRING
-  await chapter(6, "On a date, and every week");
+  await chapter(7, "On a date, and every week");
   await as("G");
   await go(`#/send/${V}`);
   await sleep(1500);
@@ -259,7 +290,7 @@ const txs = [];
   await type("input[placeholder='INV-204, March hosting']", "INV-12 Q4 supplies", 30);
   await click("text=File invoice");
   await page.waitForSelector(".send-result", { timeout: 120000 });
-  ok("a second over-the-line invoice waits", STATUS[(await inv(V, 2)).status] === "Waiting");
+  ok("a second over-the-line invoice waits", STATUS[(await inv(V, 4)).status] === "Waiting");
   await as("F");
   await go(`#/app/invoices?vault=${V}`);
   await sleep(1000);
@@ -292,24 +323,24 @@ const txs = [];
   const waitStart = Date.now() - t0;
   await card({ kicker: "Reactive's clock", title: "Two minutes later", sub: "The vault told Reactive when it next needs the clock. Nobody runs anything.", wait: 8 }, 600);
   const paid2 = await waitUntil(async () => {
-    const i2 = await inv(V, 2);
+    const i2 = await inv(V, 4);
     const s0 = await retry(() => pc.readContract({ address: V, abi: vaultAbi, functionName: "getSchedule", args: [0n] }));
     return STATUS[i2.status] === "Paid" && s0.nextDue > BigInt(first ? Math.floor(new Date(first + "Z").getTime() / 1000) : 0) ? true : false;
   }, 420000, 4000);
   const waitEnd = Date.now() - t0;
   ok("on the date, Reactive's clock paid the invoice and the recurring bill", paid2);
-  fs.writeFileSync(path.join(OUT, "marks.json"), JSON.stringify({ waitStart, waitEnd }));
+  fs.writeFileSync(path.join(OUT, "marks.json"), JSON.stringify({ waitStart, waitEnd, scanStart, scanEnd }));
   await cardOff();
   await go(`#/app/recurring?vault=${V}`);
   await sleep(1500);
   await cap("Stop a bill any time. **With nothing due, Reactive switches its clock off.**", 3000);
   await click("button:has-text('Stop')");
   ok("stop the recurring bill", /done/.test(await toast()));
-  const clockOff = await waitUntil(async () => (await lasna.readContract({ address: RX, abi: rxState, functionName: "cronOn" })) === false, 90000, 3000);
+  const clockOff = await waitUntil(async () => (await lasna.readContract({ address: RX, abi: rxState, functionName: "cronOn" })) === false, 270000, 3000);
   ok("with nothing due, Reactive dropped its clock (no idle tick bills)", clockOff);
 
   // ================================================================ 7. ACTIVITY + EXPORT
-  await chapter(7, "Everything on the record");
+  await chapter(8, "Everything on the record");
   await as("F");
   await go(`#/app/activity?vault=${V}`);
   await sleep(2500);
@@ -327,7 +358,7 @@ const txs = [];
   await page.evaluate(() => { window.__capOff(); window.__chapterOff(); });
 
   // ================================================================ OUTRO
-  await card({ kicker: "Set It and Forget It · Reactive Omni Buildathon", title: "Weir", sub: "github.com/Ultraviolet01/weir  ·  tryweir.vercel.app", lines: [{ t: `Reactive contract  ${RX.slice(0, 8)}…${RX.slice(-6)}   Lasna` }, { t: `Factory            ${FACTORY.slice(0, 8)}…${FACTORY.slice(-6)}   Unichain Sepolia` }, { t: "20 contract tests · live end-to-end run on testnet" }], weir: true }, 6500);
+  await card({ kicker: "Set It and Forget It · Reactive Omni Buildathon", title: "Weir", sub: "github.com/Ultraviolet01/weir  ·  tryweir.vercel.app", lines: [{ t: `Reactive contract  ${RX.slice(0, 8)}…${RX.slice(-6)}   Lasna` }, { t: `Factory            ${FACTORY.slice(0, 8)}…${FACTORY.slice(-6)}   Unichain Sepolia` }, { t: "23 contract tests · Claude reads PDFs and photos · live run on testnet" }], weir: true }, 6500);
   await ctx.close();
   const videoPath = await page.video().path();
   await browser.close();

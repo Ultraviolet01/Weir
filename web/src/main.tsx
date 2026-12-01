@@ -4,6 +4,7 @@ import "./styles.css";
 import { PAGES, Sidebar } from "./components.tsx";
 import { configuredVault, NET_LABEL } from "./config.ts";
 import { AppProvider, useApp } from "./state.tsx";
+import Docs from "./pages/Docs.tsx";
 import Landing from "./pages/Landing.tsx";
 import Overview from "./pages/Overview.tsx";
 import Invoices from "./pages/Invoices.tsx";
@@ -94,6 +95,7 @@ function Root() {
   useRipples();
   const route = useRoute();
   if (route === "start") return <Start />;
+  if (route === "docs") return <Docs />;
   if (route.startsWith("send/")) return <Send vault={route.split("/")[1] ?? ""} />;
   if (!route.startsWith("app")) return <Landing />;
   return (

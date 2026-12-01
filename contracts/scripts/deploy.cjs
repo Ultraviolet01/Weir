@@ -44,7 +44,9 @@ async function main() {
   await w.wait();
   console.log("watchFactory tx", w.hash);
   const out = { network: "testnet", reactive: reactive.target, factory: factory.target, factoryBlock, usdc: USDC, callbackProxy: CALLBACK_PROXY };
-  fs.writeFileSync(path.join(__dirname, "..", "deployment.testnet.json"), JSON.stringify(out, null, 2) + "\n");
+  // The contracts' copy also keeps the deployment transactions, for docs/EVIDENCE.md.
+  const withTxs = { ...out, reactiveTx: reactive.deploymentTransaction().hash, factoryTx: factory.deploymentTransaction().hash, watchTx: w.hash };
+  fs.writeFileSync(path.join(__dirname, "..", "deployment.testnet.json"), JSON.stringify(withTxs, null, 2) + "\n");
   // The site and its serverless functions read the same addresses.
   fs.writeFileSync(path.join(__dirname, "..", "..", "web", "src", "deployment.json"), JSON.stringify(out, null, 2) + "\n");
   console.log("wrote contracts/deployment.testnet.json and web/src/deployment.json");

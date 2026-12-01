@@ -6,7 +6,7 @@ Not every vendor will file through the link: some send a PDF or a photo. The own
 
 - Site: https://tryweir.vercel.app
 - Buildathon: Reactive Omni Buildathon, track **Set It and Forget It**
-- Demo video (2 min 46 s): [`docs/weir-demo.mp4`](docs/weir-demo.mp4)
+- Demo video (2 min 44 s): [`docs/weir-demo.mp4`](docs/weir-demo.mp4)
 - Evidence: every transaction of a live end-to-end run, origin event to callback: [`docs/EVIDENCE.md`](docs/EVIDENCE.md)
 
 ## How it works
@@ -111,8 +111,8 @@ You need one key funded on two chains:
 | System contract | Reactive Lasna | `0x8888888888888888888888888888888888888888` |
 | Callback proxy | Unichain Sepolia | `0x775c9B990ADe401060B78D0e98684eEf8d2466C1` |
 | USDC (Circle) | Unichain Sepolia | `0x31d0220469e10c4E71834a79b1f276d740d3768F` |
-| WeirReactive | Reactive Lasna | `0x09DA46e1b2C13b87337CfF56d1302aC40C7fcD85` |
-| WeirFactory | Unichain Sepolia | `0x077fAfd73c6b6a913CA8eCB6781cCaF75f608e77` |
+| WeirReactive | Reactive Lasna | `0x02D3FA989cA91819D91B9F4bA6eb6d71c75cE37E` |
+| WeirFactory | Unichain Sepolia | `0xE0bcd65A94F5399c657DC5e8A9C2415BB9fa14C4` |
 
 ## The loop, on chain
 
@@ -121,12 +121,13 @@ You need one key funded on two chains:
 
 | Origin event (Unichain Sepolia) | Reaction (Reactive Lasna) | Callback (Unichain Sepolia) |
 |---|---|---|
-| `createVault`: `0xb69887105b23bb38e6c29f4448cd3d3db839b5c9d0ada14972c2c667fbc36a2f` | `Watching`: `0xae2c9d069885b1983ec49ef597fad74087887226c5b7d1fbe102e3a9b1c7620d` | |
-| `fileInvoice` (`InvoiceQueued`): `0xd82414e531435250ae5846be2cad1aede37197abc842fbd3d3373020c586d53c` | `PayRequested`: `0xd2a98de2778797f2e6eafa280a5e05a934195a9627b3d81d41aee5b2b418b59e` | `settle()`: `0x6ddad107b8ff864687d3ff3db38383656e9bba24ef192cde0667dafbb2211f09` |
-| USDC deposit (`Transfer`): `0xe3cb92b09e54ce7865693a92e451c08deba757f49075492c8f28b658dca97e44` | `RetryRequested`: `0x9d7cb56492a8fcaa89826dca474840ffb1d8e4ef6ada83539d65c21ad3f40788` | `retryShort()`: `0xf22b97b4aac61e06d95bd27046c56ccaafb0a1ec18ebd23ea8c9ac40e12dff0a` |
-| `authorize` / `addSchedule` (`NextDue`): `0xbb9b7c0d675da45a401a5fa22f3928926a584079183ffd1daf4b6e8b0f0541ea` | Cron tick, `DueRequested`: `0x1a1e92df8ce70394c493d1772dd7253fa564d115fa395c272632d6c29735159c` | `runDue()`: `0x53fea81666ac9c88465bb48ec37ef00b97c8f6d761eeb56fafa0630a9162698f` |
+| `createVault`: `0xfc57dce94ea3a0597cd4762341b505ff61c9d09c3fa54c14bf50f3fe613fc75f` | `Watching`: `0xf66c6631969cf623e33a00ecb8c0f65a9a48c153a64ab8097164c05bac3bac82` | |
+| `fileInvoice` (`InvoiceQueued`): `0x46b5ec8d2d8461691786803c46031f10688c5d216efa24904ca7c83b2d57b777` | `PayRequested`: `0x5f1447117023b60302823a79e39a5007d7d3e3770125c13c994dda72a03cac7f` | `settle()`: `0xf8a9766d4845da1e7e798e050b94c0618183b99cc61232ff128bffb8c9292951` |
+| `fileMany` of two scanned invoices (`InvoiceQueued` x2): `0xdc01537c7547b844a031346c6b30576d6ea54706d8ffded769802cb80c82ef78` | `PayRequested`: `0x304932b362b053ff3895ef2fbde721891e0d40a417fc657fec66a0aef7ce10c7` | `settle()`: `0x044a4e3bcedd47cc4098f6c8527913a71374d13e3addd0f7c9777cbef1b9b5b5` |
+| USDC deposit (`Transfer`): `0xc2f00aec2b0381643f55838d0a292d1ab1ef8228d72b5c0721167a3ab2d4365f` | `RetryRequested`: `0x623283aabade4e63d34916a17aa932264988a15eab1e1f1ee5a19f9fc25b1e5a` | `retryShort()`: `0xf60151c5b3cc88edaf018337a802f5967d148422ca48e8cf795971ec615ee2d2` |
+| `authorize` / `addSchedule` (`NextDue`): `0x8e8322c6ba0855734caf055b943cd502a0ab043a168f09973f43e98a0c35eebe` | Cron tick, `DueRequested`: `0xb2da33ae3421c1e666228664e4d153addceec06cb89e4dc9fd83342cc71d7182` | `runDue()`: `0xb6b04a15129fddddb05cea634166207f7a4fc206a35af25216c13bc0a30a33ec` |
 
-3. Run the same recorded run yourself: `node tools/demo/demo.cjs <output dir>` (needs Playwright, the site on http://localhost:5174, and funded testnet keys in `.rehearsal/`; see the top of the script). It asserts 22 checks on chain and records the video.
+3. Run the same recorded run yourself: `node tools/demo/demo.cjs <output dir>` (needs Playwright, the site on http://localhost:5174, and funded testnet keys in `.rehearsal/`; see the top of the script). It asserts 26 checks on chain and records the video. Then `node tools/demo/evidence.cjs <output dir> "2 min 44 s"` rewrites `docs/EVIDENCE.md` from what the run saw.
 
 ## Submission checklist (Reactive Omni Buildathon)
 
@@ -137,10 +138,10 @@ You need one key funded on two chains:
 | Built during the event | One squashed history dated 1 December 2026, within 5 Nov to 5 Dec; Reactive's base contracts are copied unchanged as a dependency (`contracts/contracts/reactive-lib/`) |
 | Deployed contract addresses | The table above, and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) |
 | Transaction hashes showing the full loop, origin event to callback | The table above, and [`docs/EVIDENCE.md`](docs/EVIDENCE.md) |
-| Demo video under 3 minutes | [`docs/weir-demo.mp4`](docs/weir-demo.mp4), 2 min 46 s |
+| Demo video under 3 minutes | [`docs/weir-demo.mp4`](docs/weir-demo.mp4), 2 min 44 s |
 | Reactive transactions and callbacks visible on chain (Execution) | `react()` on Lasna and the callbacks from Reactive's signer on Unichain Sepolia, all linked in the evidence |
 | Reactive contract does real work (Integration) | It creates the subscriptions per vault, pays invoices, retries on deposits, and runs the clock itself, switching it on, faster, slower and off |
-| Docs someone else can follow (Craft) | This README: "Check it", "Deploy it", "Use it", and the recorded-run script |
+| Docs someone else can follow (Craft) | The site's own page at `#/docs`, and this README: "Check it", "Deploy it", "Use it", and the recorded-run script |
 
 ## Known limits
 
@@ -161,7 +162,7 @@ You need one key funded on two chains:
 | `ethers` | The deploy script |
 | `viem` | Chain reads and writes in the site |
 | React, Vite | The site |
-| `@anthropic-ai/sdk` | The scan and note functions (Claude Sonnet 5.5 reads invoice documents; Claude Haiku 5.5 writes the notes) |
+| `@anthropic-ai/sdk` | The scan and note functions (Claude Haiku 5.5 reads invoice documents and writes the notes) |
 | `exceljs` | The dashboard's Excel treasury report (loaded only when exporting) |
 | `three` | The landing page's 3D weir (loaded only on the landing page; a flat SVG shows without WebGL) |
 | Fraunces, Hanken Grotesk, Geist Mono (Google Fonts, OFL) | The site's type |

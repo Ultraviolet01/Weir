@@ -595,3 +595,13 @@ details[open] > :not(summary) { animation: rise 0.35s var(--ease) both; }
 .ai-note { margin: 6px 0 2px; }
 .ai-note p { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--teal-tint); color: var(--ink); line-height: 1.5; animation: pop-soft .3s var(--spring) both; }
 .ai-note .tag { margin-right: 6px; }
+
+/* Docs page */
+.docs { padding-top: 48px; padding-bottom: 96px; max-width: 760px; }
+.docs h1 { margin-bottom: 12px; }
+.docs h2 { margin: 40px 0 12px; font-size: 22px; }
+.docs p, .docs li { line-height: 1.65; color: var(--ink-2); }
+.docs .lead { font-size: 18px; color: var(--ink); }
+.docs ul.plain, .docs ol.plain { padding-left: 22px; display: grid; gap: 8px; }
+.docs code { font-family: var(--mono, ui-monospace, monospace); font-size: 0.9em; background: var(--surface-2, rgba(127,127,127,.12)); padding: 1px 6px; border-radius: 6px; }
+.steps-more { margin-top: 24px; }
