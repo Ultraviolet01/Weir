@@ -144,7 +144,7 @@ const txs = [];
   // ================================================================ 1. CREATE
   await chapter(1, "Create the company");
   await go("#/start");
-  await cap("Creating the company is one transaction. **Reactive starts watching it** by itself, with no setup.", 2800);
+  await cap("Creating the company is one transaction. It holds a little ETH for Reactive's callbacks, and **Reactive starts watching it** by itself.", 2800);
   await type("input[placeholder='Acme Studio']", "Acme Studio");
   const inputs = page.locator(".start-card form.form input");
   await type(inputs.nth(1), "2"); await type(inputs.nth(2), "20");
@@ -233,7 +233,7 @@ const txs = [];
   const secs = Math.round((Date.now() - tFile) / 100) / 10;
   const i0 = await inv(V, 0);
   ok("Reactive paid the approved invoice", STATUS[i0.status] === "Paid", `${secs}s end to end`);
-  await cap("**Paid.** The vault filed the invoice, Reactive saw it and called back. Nobody signed.", 3600);
+  await cap("**Paid in about two seconds.** Reactive saw the invoice on its one-second blocks and called back. Nobody signed.", 3600);
 
   // ================================================================ 5. INVOICES THAT ARRIVE AS FILES (AI)
   await chapter(5, "Invoices that arrive as files");
@@ -333,6 +333,10 @@ const txs = [];
   await click("text=Add and sign");
   ok("recurring bill added", /done/.test(await toast()));
   await sleep(2500);
+  await cap("If Reactive ever gives up on a bill, **Wake Reactive** starts its clock again.", 2800);
+  await click("button:has-text('Wake Reactive')");
+  await sleep(1200);
+  ok("Wake Reactive: the vault announced its next due time again", /done/.test(await toast()));
   const rxState = parseAbi(["function cronOn() view returns (bool)", "function cronTopic() view returns (uint256)"]);
   const topic = await retry(() => lasna.readContract({ address: RX, abi: rxState, functionName: "cronTopic" }));
   ok("Reactive subscribed its clock (the fast 2-minute tick, because a bill is due in 2 minutes)", topic === BigInt("0xb49937fb8970e19fd46d48f7e3fb00d659deac0347f79cd7cb542f0fc1503c70"), "0x" + topic.toString(16).slice(0, 8));
@@ -377,7 +381,7 @@ const txs = [];
   await page.evaluate(() => { window.__capOff(); window.__chapterOff(); });
 
   // ================================================================ OUTRO
-  await card({ kicker: "Set It and Forget It · Reactive Omni Buildathon", title: "Weir", sub: "github.com/Ultraviolet01/weir  ·  tryweir.vercel.app", lines: [{ t: `Reactive contract  ${RX.slice(0, 8)}…${RX.slice(-6)}   Lasna` }, { t: `Factory            ${FACTORY.slice(0, 8)}…${FACTORY.slice(-6)}   Unichain Sepolia` }, { t: "23 contract tests · Claude reads PDFs and photos · live run on testnet" }], weir: true }, 6500);
+  await card({ kicker: "Set It and Forget It · Reactive Omni Buildathon", title: "Weir", sub: "github.com/Ultraviolet01/weir  ·  tryweir.vercel.app", lines: [{ t: `Reactive contract  ${RX.slice(0, 8)}…${RX.slice(-6)}   Lasna` }, { t: `Factory            ${FACTORY.slice(0, 8)}…${FACTORY.slice(-6)}   Unichain Sepolia` }, { t: "origin to callback about 2 s · failure and recovery proven live · 39 contract tests" }], weir: true }, 6500);
   await ctx.close();
   const videoPath = await page.video().path();
   await browser.close();
