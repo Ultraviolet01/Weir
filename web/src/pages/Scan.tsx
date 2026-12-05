@@ -11,7 +11,7 @@ import { useApp } from "../state.tsx";
 interface Row {
   id: number; file: File; state: "reading" | "done" | "error"; error?: string; result?: ScanResult;
   payee: number | null; amount: string; ref: string; include: boolean;
-  /** The owner typed the amount: needed before a row in another currency can be filed. */
+  /** The owner typed the amount: needed before a row in another or unclear currency can be filed. */
   confirmed: boolean;
 }
 let seq = 0;
@@ -117,7 +117,7 @@ export default function ScanPanel({ onClose }: { onClose: () => void }) {
           </table>
         </div>
       )}
-      {rows.some(foreign) && <p className="muted small">An invoice in another currency stays locked until you type its amount in USDC: Weir does not convert.</p>}
+      {rows.some(foreign) && <p className="muted small">An invoice in another currency, or with no clear currency (a bare "$", USDT, or none), stays locked until you type its amount in USDC: Weir does not convert.</p>}
       {rows.some(held) && <p className="muted small">Held invoices cannot be filed from here. Confirm them with the vendor by a channel you already trust; a vendor can file its own through your invoice link.</p>}
       {rows.length > 0 && (
         <div className="sign-bar">

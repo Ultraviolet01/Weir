@@ -125,7 +125,8 @@ const RECORD_TOOL = {
   },
 } as const;
 
-const USD = new Set(["USD", "USDC", "US$", "$", "USDT"]);
+/** Only these name US dollars without doubt. A bare "$" can be several currencies, USDT is a different asset from USDC, and a blank is unknown. */
+const USD = new Set(["USD", "USDC", "US$"]);
 
 /** Turn the model's tool input into a checked result, and add the checks that must not depend on the model. */
 export function shapeScan(input: Record<string, unknown>, payees: { name: string; address: string }[], known: { payee: string; ref: string }[]): ScanResult {
@@ -146,13 +147,21 @@ export function shapeScan(input: Record<string, unknown>, payees: { name: string
   for (const f of Array.isArray(input.red_flags) ? input.red_flags.slice(0, 6) : []) { const t = clean(f, 200); if (t) flags.push({ level: input.suspicious === true ? "stop" : "warn", text: t }); }
   if (input.suspicious === true && !flags.some((f) => f.level === "stop")) flags.push({ level: "stop", text: "Marked suspicious." });
   if (amount === null) flags.push({ level: "warn", text: "No amount could be read." });
-  if (currency && !USD.has(currency)) flags.push({ level: "warn", code: "currency", text: `The invoice is in ${currency}, and Weir pays USDC. Type the USDC amount to pay before this can be filed.` });
+  if (!USD.has(currency)) {
+    const why = currency === "" ? "No currency could be read from the document."
+      : currency === "$" ? 'The document shows only "$", which can mean several currencies.'
+      : currency === "USDT" ? "The invoice is in USDT, which is not USDC."
+      : `The invoice is in ${currency}.`;
+    flags.push({ level: "warn", code: "currency", text: `${why} Weir pays USDC and does not convert. Type the USDC amount to pay before this can be filed.` });
+  }
   if (!invoiceNumber) flags.push({ level: "warn", text: "No invoice number, so a repeat of this invoice cannot be spotted." });
   if (idx === null) flags.push({ level: "warn", text: "The vendor is not one of your approved payees." });
   // The model picked the payee; this check does not depend on it. A different name needs the owner to tick the row on purpose.
   const vendorName = clean(input.vendor, 120);
-  if (idx !== null && vendorName && !sameName(vendorName, payees[idx].name)) {
-    flags.push({ level: "warn", code: "vendor-mismatch", text: `The vendor on the document ("${vendorName}") is not the same name as the approved payee "${payees[idx].name}". Check it before filing.` });
+  if (idx !== null && !sameName(vendorName, payees[idx].name)) {
+    flags.push({ level: "warn", code: "vendor-mismatch", text: vendorName
+      ? `The vendor on the document ("${vendorName}") is not the same name as the approved payee "${payees[idx].name}". Check it before filing.`
+      : `No vendor name could be read from the document, so it cannot be checked against the approved payee "${payees[idx].name}". Check it before filing.` });
   }
   if (idx !== null && invoiceNumber && known.some((k) => k.payee.toLowerCase() === payees[idx].address.toLowerCase() && k.ref.trim().toLowerCase() === invoiceNumber.toLowerCase())) {
     flags.push({ level: "stop", text: `Invoice ${invoiceNumber} from ${payees[idx].name} is already filed. Filing it again would be refused.` });

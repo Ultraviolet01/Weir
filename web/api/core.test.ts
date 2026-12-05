@@ -59,6 +59,20 @@ test("a legal suffix does not break a match, a different name does", () => {
   assert.equal(shapeScan({ ...GOOD, vendor: "Northwind Hosting Group", payee_index: null }, PAYEES, []).payeeIndex, null);
 });
 
+test("a currency that is not clearly US dollars locks the row: none, a bare $, USDT, or another", () => {
+  const locked = (currency: unknown) => shapeScan({ ...GOOD, currency }, PAYEES, []).flags.some((x) => x.code === "currency");
+  for (const c of ["", "$", "USDT", "usdt", "EUR", "NGN", undefined]) assert.equal(locked(c), true, `currency ${JSON.stringify(c)} must lock`);
+  for (const c of ["USD", "usd", "USDC", "US$"]) assert.equal(locked(c), false, `currency ${c} must not lock`);
+  assert.match(shapeScan({ ...GOOD, currency: "USDT" }, PAYEES, []).flags.find((x) => x.code === "currency")!.text, /not USDC/);
+  assert.match(shapeScan({ ...GOOD, currency: "" }, PAYEES, []).flags.find((x) => x.code === "currency")!.text, /No currency/);
+});
+
+test("a blank vendor name is a mismatch even when the model picked a payee", () => {
+  const f = shapeScan({ ...GOOD, vendor: "", payee_index: 0 }, PAYEES, []).flags.find((x) => x.code === "vendor-mismatch");
+  assert.ok(f, "a payee chosen with no vendor name to check must need a deliberate tick");
+  assert.match(f!.text, /No vendor name/);
+});
+
 test("a foreign currency is flagged so the panel can lock the row until the owner types the USDC amount", () => {
   const r = shapeScan({ ...GOOD, currency: "EUR", amount: 100 }, PAYEES, []);
   const f = r.flags.find((x) => x.code === "currency");
