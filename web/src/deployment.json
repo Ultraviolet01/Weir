@@ -1,8 +1,8 @@
 {
   "network": "testnet",
-  "reactive": "0x925E718EA3faB96a4181FD650a08a150D20316Df",
-  "factory": "0x2d1aFcf2F63B640b157Fe98AE84E6148a293D2DB",
-  "factoryBlock": 69591037,
+  "reactive": "0x6580c3E9B20ab03Ec426233F2c8d6b4B3d7f38A2",
+  "factory": "0x9FcDEA91a400FB40306474b628FC2849004b4ae4",
+  "factoryBlock": 69615495,
   "usdc": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
   "callbackProxy": "0x775c9B990ADe401060B78D0e98684eEf8d2466C1"
 }

@@ -21,6 +21,9 @@ import {AbstractCallback} from "./reactive-lib/base/AbstractCallback.sol";
 ///  - The owner can schedule a waiting bill: "on this date", or "as soon as we can cover it".
 ///  - A bill blocked only by the daily cap is paid after midnight UTC, with no one signing.
 /// Every automatic payment stays under the daily cap.
+/// A callback always fits its gas: the lists it reads are capped (15 recurring bills, 15 scheduled bills, 20
+/// bills waiting for cash; past that a bill waits for the owner), and every loop stops starting new work when
+/// gas runs low, leaving a backlog that makes the vault ask Reactive's clock for another callback at once.
 contract WeirVault is AbstractCallback, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -73,6 +76,20 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     uint256[] internal _scheduled;
     mapping(uint256 => bool) internal _listed;
     uint256 internal constant MAX_PER_CALL = 8;
+    /// What one callback has to read stays small: at most this many of each.
+    uint256 public constant MAX_ACTIVE_SCHEDULES = 15;
+    uint256 public constant MAX_SCHEDULED = 15;
+    uint256 public constant MAX_SHORT = 20;
+    /// A callback stops starting new work below this much gas: enough to finish one more payment and then its
+    /// bookkeeping, which reads every capped list once more (about 300,000 gas with all of them full).
+    uint256 internal constant GAS_FLOOR = 420_000;
+    /// A bill whose callback never landed can be sent to Reactive again, this long after it was last queued.
+    uint64 public constant REQUEUE_AFTER = 10 minutes;
+    /// The recurring bills that are not stopped. Callbacks read this list, not every bill ever added.
+    uint256[] internal _activeSchedules;
+    /// Work was left over because a callback ran low on gas: the vault asks for another callback right away.
+    bool internal _backlog;
+    mapping(uint256 => uint64) public requeuedAt;
 
     /// Access requests: wallets that asked to become approved payees.
     uint256 public constant MAX_REQUESTS = 10;
@@ -92,7 +109,7 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
 
     Invoice[] internal _invoices;
     Schedule[] internal _schedules;
-    /// Short invoices waiting for a top-up, oldest first.
+    /// Short invoices waiting for a top-up.
     uint256[] internal _short;
 
     // Events Reactive listens to.
@@ -129,6 +146,8 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     error BadInvoice();
     error NotWaiting();
     error BadSchedule();
+    error TooMany();
+    error TooSoon();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -215,33 +234,22 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
 
     /// @notice Reactive saw the vault topped up: retry bills that were short of cash.
     function retryShort(address sender) external onlyServiceProvider onlyCallbackSender(sender) nonReentrant {
-        uint256[] memory ids = _short;
-        delete _short;
-        for (uint256 i; i < ids.length; i++) {
-            if (_invoices[ids[i]].status == Status.Short) _tryPay(ids[i]);
-        }
-        _compact();
-        uint256 tries;
-        for (uint256 i; i < _scheduled.length && tries < MAX_PER_CALL; i++) {
-            uint256 id = _scheduled[i];
-            if (_invoices[id].reason == Reason.NoFunds && payAfter[id] <= block.timestamp) {
-                _payScheduled(id);
-                tries++;
-            }
-        }
-        for (uint256 i; i < _schedules.length; i++) {
-            if (_schedules[i].active && scheduleWait[i] == Reason.NoFunds && _schedules[i].nextDue <= block.timestamp) _runSchedule(i);
-        }
+        _backlog = false;
+        _retryAll();
         if (!_stillShort()) emit ShortCleared();
         emit NextDue(_nextWake());
     }
 
     /// @notice Reactive's clock says something is due: pay every due recurring bill and every
-    /// scheduled invoice whose time has come (a date arrived, or a new UTC day began).
+    /// scheduled invoice whose time has come (a date arrived, or a new UTC day began). If the callback runs
+    /// low on gas it stops and says so (NextDue is "now"), and the next callback carries on.
     function runDue(address sender) external onlyServiceProvider onlyCallbackSender(sender) nonReentrant {
-        for (uint256 i; i < _schedules.length; i++) {
-            Schedule storage s = _schedules[i];
-            if (!s.active || s.nextDue > block.timestamp) continue;
+        bool leftOver = _backlog;
+        _backlog = false;
+        for (uint256 k; k < _activeSchedules.length; k++) {
+            if (gasleft() < GAS_FLOOR) { _backlog = true; break; }
+            uint256 i = _activeSchedules[k];
+            if (_schedules[i].nextDue > block.timestamp) continue;
             Reason w = scheduleWait[i];
             // A bill that failed waits for its own trigger; only the daily cap has a time (the next UTC day).
             if (w != Reason.None && !(w == Reason.OverDailyCap && scheduleRetryAt[i] <= block.timestamp)) continue;
@@ -250,6 +258,7 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
         _compact();
         uint256 tries;
         for (uint256 i; i < _scheduled.length && tries < MAX_PER_CALL; i++) {
+            if (gasleft() < GAS_FLOOR) { _backlog = true; break; }
             uint256 id = _scheduled[i];
             Reason w = _invoices[id].reason;
             if ((w == Reason.NotYet || w == Reason.OverDailyCap) && payAfter[id] <= block.timestamp) {
@@ -257,7 +266,24 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
                 tries++;
             }
         }
+        if (leftOver) {
+            _retryAll();
+            if (!_stillShort()) emit ShortCleared(); // the leftover work was bills short of cash: Reactive may stop retrying on deposits
+        }
         emit NextDue(_nextWake());
+    }
+
+    /// @notice Send a queued bill to Reactive again, if its first callback never landed. The owner or the payee
+    /// may ask, at most once every REQUEUE_AFTER, since each callback is paid for by the vault.
+    function requeue(uint256 id) external {
+        if (id >= _invoices.length) revert NotWaiting();
+        Invoice storage v = _invoices[id];
+        if (v.status != Status.Queued) revert NotWaiting();
+        if (msg.sender != owner && msg.sender != v.payee) revert NotOwner();
+        uint64 last = requeuedAt[id] > v.filedAt ? requeuedAt[id] : v.filedAt;
+        if (block.timestamp < uint256(last) + REQUEUE_AFTER) revert TooSoon();
+        requeuedAt[id] = uint64(block.timestamp);
+        emit InvoiceQueued(id, v.payee, v.amount);
     }
 
     // ------------------------------------------------------------ owner
@@ -316,6 +342,7 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
         Invoice storage v = _invoices[id];
         if (v.status != Status.Waiting && v.status != Status.Short) revert NotWaiting();
         bool later = at > block.timestamp;
+        if (!_listed[id] && !_scheduledRoom()) revert TooMany();
         _schedule(id, later ? at : uint64(block.timestamp), true, later ? Reason.NotYet : Reason.None);
         if (!later) _payScheduled(id);
     }
@@ -340,14 +367,27 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
         returns (uint256 sid)
     {
         if (payee == address(0) || amount == 0 || everySeconds < 60 || bytes(label).length > 80) revert BadSchedule();
+        if (_activeSchedules.length >= MAX_ACTIVE_SCHEDULES) revert TooMany();
         sid = _schedules.length;
         _schedules.push(Schedule(payee, amount, firstDue, everySeconds, true, label));
+        _activeSchedules.push(sid);
         emit ScheduleSet(sid, payee, amount, everySeconds, firstDue, label);
         emit NextDue(_nextWake());
     }
 
     function stopSchedule(uint256 sid) external onlyOwner {
-        _schedules[sid].active = false;
+        if (_schedules[sid].active) {
+            _schedules[sid].active = false;
+            delete scheduleWait[sid];
+            delete scheduleRetryAt[sid];
+            for (uint256 k; k < _activeSchedules.length; k++) {
+                if (_activeSchedules[k] == sid) {
+                    _activeSchedules[k] = _activeSchedules[_activeSchedules.length - 1];
+                    _activeSchedules.pop();
+                    break;
+                }
+            }
+        }
         emit ScheduleStopped(sid);
         emit NextDue(_nextWake());
     }
@@ -445,13 +485,19 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
             token.safeTransfer(v.payee, v.amount);
             emit InvoicePaid(id, v.payee, v.amount, false);
         } else if (r == Reason.NoFunds) {
-            v.status = Status.Short;
+            if (v.status != Status.Short) {
+                // Too many bills already wait for cash: this one waits for the owner instead.
+                if (!_shortRoom()) { _wait(id, r); return; }
+                v.status = Status.Short;
+                _short.push(id);
+            }
             v.reason = r;
-            _short.push(id);
             emit ShortBy(id, v.amount + reserve - balance());
         } else if (r == Reason.OverDailyCap) {
-            // Only today's cap stands in the way: pay it after midnight UTC, no one needs to sign.
-            _schedule(id, _nextDay(), false, r);
+            // Only today's cap stands in the way: pay it after midnight UTC, no one needs to sign. If too many
+            // bills already wait for that, this one waits for the owner.
+            if (_listed[id] || _scheduledRoom()) _schedule(id, _nextDay(), false, r);
+            else _wait(id, r);
         } else {
             _wait(id, r);
         }
@@ -538,7 +584,8 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     /// Something the owner changed may let a failed recurring bill through: try each of them again on the next tick.
     function _unpark() internal {
         bool any;
-        for (uint256 i; i < _schedules.length; i++) {
+        for (uint256 k; k < _activeSchedules.length; k++) {
+            uint256 i = _activeSchedules[k];
             if (scheduleWait[i] != Reason.None) {
                 delete scheduleWait[i];
                 delete scheduleRetryAt[i];
@@ -551,13 +598,71 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     /// True while any invoice or recurring bill is still waiting for cash.
     function _stillShort() internal view returns (bool) {
         if (_short.length > 0) return true;
-        for (uint256 i; i < _schedules.length; i++) {
-            if (_schedules[i].active && scheduleWait[i] == Reason.NoFunds) return true;
+        for (uint256 k; k < _activeSchedules.length; k++) {
+            if (scheduleWait[_activeSchedules[k]] == Reason.NoFunds) return true;
         }
         for (uint256 i; i < _scheduled.length; i++) {
             if (_invoices[_scheduled[i]].status == Status.Scheduled && _invoices[_scheduled[i]].reason == Reason.NoFunds) return true;
         }
         return false;
+    }
+
+    /// The retry work: bills short of cash (invoices, scheduled invoices, recurring bills), each stopping when gas runs low.
+    function _retryAll() internal {
+        _drainShort();
+        _compact();
+        uint256 tries;
+        for (uint256 i; i < _scheduled.length && tries < MAX_PER_CALL; i++) {
+            if (gasleft() < GAS_FLOOR) { _backlog = true; break; }
+            uint256 id = _scheduled[i];
+            if (_invoices[id].reason == Reason.NoFunds && payAfter[id] <= block.timestamp) {
+                _payScheduled(id);
+                tries++;
+            }
+        }
+        for (uint256 k; k < _activeSchedules.length; k++) {
+            if (gasleft() < GAS_FLOOR) { _backlog = true; break; }
+            uint256 i = _activeSchedules[k];
+            if (scheduleWait[i] == Reason.NoFunds && _schedules[i].nextDue <= block.timestamp) _runSchedule(i);
+        }
+    }
+
+    /// Try every invoice in the short list once; the ones that are no longer short leave it.
+    function _drainShort() internal {
+        uint256 k;
+        while (k < _short.length) {
+            if (gasleft() < GAS_FLOOR) { _backlog = true; return; }
+            uint256 id = _short[k];
+            if (_invoices[id].status == Status.Short) _tryPay(id);
+            if (_invoices[id].status == Status.Short) {
+                k++;
+            } else {
+                _short[k] = _short[_short.length - 1];
+                _short.pop();
+            }
+        }
+    }
+
+    /// True when another bill can join the short list, after dropping entries that are no longer short.
+    function _shortRoom() internal returns (bool) {
+        if (_short.length < MAX_SHORT) return true;
+        uint256 k;
+        while (k < _short.length) {
+            if (_invoices[_short[k]].status == Status.Short) {
+                k++;
+            } else {
+                _short[k] = _short[_short.length - 1];
+                _short.pop();
+            }
+        }
+        return _short.length < MAX_SHORT;
+    }
+
+    /// True when another invoice can be scheduled, after dropping the ones that no longer are.
+    function _scheduledRoom() internal returns (bool) {
+        if (_scheduled.length < MAX_SCHEDULED) return true;
+        _compact();
+        return _scheduled.length < MAX_SCHEDULED;
     }
 
     /// Drop invoices that are no longer scheduled from the list.
@@ -585,9 +690,9 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
     /// or the next UTC day for a bill the cap held back. Bills waiting on cash, a pause or an approval wake on
     /// their own triggers (a deposit, an unpause, an approval), so they do not set a time. 0 means nothing is time-based.
     function _nextWake() internal view returns (uint64 next) {
-        next = type(uint64).max;
-        for (uint256 i; i < _schedules.length; i++) {
-            if (!_schedules[i].active) continue;
+        next = _backlog ? uint64(block.timestamp) : type(uint64).max;
+        for (uint256 k; k < _activeSchedules.length; k++) {
+            uint256 i = _activeSchedules[k];
             uint64 t = _schedules[i].nextDue;
             Reason sw = scheduleWait[i];
             if (sw == Reason.OverDailyCap) {

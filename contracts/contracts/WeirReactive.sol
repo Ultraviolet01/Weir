@@ -16,7 +16,10 @@ import {AbstractReactive} from "./reactive-lib/base/AbstractReactive.sol";
 ///    whether or not anything is due. The tick is slow while the next due time is far
 ///    away (about every 3 hours, then every 17 minutes) and fast when it is near (about
 ///    every 2 minutes), so a weekly bill does not cost a tick every 2 minutes.
-///    Each tick calls back every vault that is due.
+///    Each tick calls back every vault that is due. A callback can fail (Reactive does not retry it), so a vault's
+///    due time is kept until the vault itself announces the next one, which it does when runDue() succeeds. Until
+///    then Reactive asks again every RETRY_AFTER, at most MAX_TRIES times, then lets the vault go (GaveUp). Any
+///    later NextDue from the vault starts over.
 contract WeirReactive is AbstractReactive {
     uint256 internal constant VAULT_CREATED = uint256(keccak256("VaultCreated(address,address,string)"));
     uint256 internal constant INVOICE_QUEUED = uint256(keccak256("InvoiceQueued(uint256,address,uint256)"));
@@ -34,8 +37,12 @@ contract WeirReactive is AbstractReactive {
     uint64 internal constant NEAR = 15 minutes;
     uint64 internal constant MID = 5 hours;
 
-    uint64 public constant CALLBACK_GAS = 600_000;
+    /// The callback proxy keeps about 130,000 of this back (its _extraGas and _maxChargeGas), so the vault gets about 770,000.
+    uint64 public constant CALLBACK_GAS = 900_000;
     uint256 public constant MAX_PER_TICK = 10;
+    /// A runDue() request that gets no answer (a NextDue from the vault) is sent again after this long, up to MAX_TRIES times.
+    uint64 public constant RETRY_AFTER = 5 minutes;
+    uint256 public constant MAX_TRIES = 3;
 
     address public owner;
     /// How many vaults currently have a time set in nextDue.
@@ -52,12 +59,17 @@ contract WeirReactive is AbstractReactive {
     mapping(address => bool) public watching;
     mapping(address => uint64) public nextDue;
     mapping(address => bool) public short;
+    /// When Reactive last asked this vault to run its due work, and how many times since the vault last answered.
+    mapping(address => uint64) public askedAt;
+    mapping(address => uint256) public tries;
     uint256 internal _cursor;
 
     event Watching(address indexed vault);
     event PayRequested(address indexed vault, uint256 indexed invoiceId);
     event RetryRequested(address indexed vault);
     event DueRequested(address indexed vault, uint64 due);
+    /// The vault did not answer MAX_TRIES requests: Reactive stops asking until the vault announces a due time again.
+    event GaveUp(address indexed vault, uint64 due);
     event CronSet(uint256 topic, uint256 pending);
 
     error NotOwner();
@@ -135,6 +147,9 @@ contract WeirReactive is AbstractReactive {
             uint64 at = abi.decode(log_.data, (uint64));
             uint64 was = nextDue[src];
             nextDue[src] = at;
+            // The vault is answering: whatever it asked for was seen, so start counting afresh.
+            tries[src] = 0;
+            askedAt[src] = 0;
             if (was == 0 && at != 0) pending++;
             else if (was != 0 && at == 0) pending--;
             if (at != 0 && (soonest == 0 || at < soonest)) soonest = at;
@@ -158,7 +173,8 @@ contract WeirReactive is AbstractReactive {
     }
 
     /// Calls back every vault that is due (at most MAX_PER_TICK per tick, carrying on from where the last tick
-    /// stopped), and re-reads the earliest due time among the rest so the clock can change speed or stop.
+    /// stopped), and re-reads the earliest time any vault needs the clock so it can change speed or stop. A vault
+    /// that was asked and has not answered stays due: it is asked again after RETRY_AFTER, up to MAX_TRIES times.
     function _tick() internal {
         uint256 n = vaults.length;
         if (n == 0) return;
@@ -170,16 +186,28 @@ contract WeirReactive is AbstractReactive {
             address v = vaults[i];
             uint64 due = nextDue[v];
             if (due == 0) continue;
-            if (due <= block.timestamp && sent < MAX_PER_TICK) {
-                nextDue[v] = 0; // the vault announces the next one when it runs
-                pending--;
-                _callback(v, abi.encodeWithSignature("runDue(address)", address(0)));
-                emit DueRequested(v, due);
-                sent++;
-                _cursor = i + 1;
-            } else if (min == 0 || due < min) {
-                min = due;
+            uint64 wake = due;
+            if (due <= block.timestamp) {
+                if (tries[v] > 0 && block.timestamp < uint256(askedAt[v]) + RETRY_AFTER) {
+                    wake = askedAt[v] + RETRY_AFTER; // asked a moment ago: give the vault time to answer
+                } else if (tries[v] >= MAX_TRIES) {
+                    nextDue[v] = 0;
+                    pending--;
+                    tries[v] = 0;
+                    askedAt[v] = 0;
+                    emit GaveUp(v, due);
+                    continue;
+                } else if (sent < MAX_PER_TICK) {
+                    askedAt[v] = uint64(block.timestamp);
+                    tries[v]++;
+                    _callback(v, abi.encodeWithSignature("runDue(address)", address(0)));
+                    emit DueRequested(v, due);
+                    sent++;
+                    _cursor = i + 1;
+                    wake = uint64(block.timestamp) + RETRY_AFTER;
+                }
             }
+            if (min == 0 || wake < min) min = wake;
         }
         soonest = min;
         _cron(_topicFor(min));

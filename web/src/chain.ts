@@ -175,7 +175,7 @@ export async function connectedAccount(): Promise<Address | undefined> {
 }
 
 export type OwnerCall =
-  | { fn: "release" | "reject" | "stopSchedule"; args: [bigint] }
+  | { fn: "release" | "reject" | "stopSchedule" | "requeue"; args: [bigint] }
   | { fn: "setPayee"; args: [Address, boolean, string] }
   | { fn: "setLimits"; args: [bigint, bigint] }
   | { fn: "setReserve"; args: [bigint] }
@@ -300,6 +300,8 @@ const ERRORS: Record<string, string> = {
   NotWaiting: "that invoice is not waiting",
   BadInvoice: "the amount or reference is missing or too long",
   BadSchedule: "check the payee, amount and interval",
+  TooMany: "that list is full: at most 15 recurring bills and 15 scheduled bills at once. Stop, pay or reject one first",
+  TooSoon: "that invoice was queued or sent again less than 10 minutes ago. Wait a little, then try again",
   TooManyVaults: "this wallet already has 20 vaults",
 };
 

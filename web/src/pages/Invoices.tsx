@@ -74,6 +74,17 @@ export default function Invoices() {
               </ul>
             </div>
 
+            {current.status === "Queued" && Date.now() / 1000 - current.filedAt > 600 && (
+              <div className="sign-bar">
+                <div>
+                  <p>Reactive has not paid this yet</p>
+                  <p className="mono">Its callback may not have landed. Send it to Reactive again (the vault pays for the callback)</p>
+                </div>
+                <div className="head-actions">
+                  <button className="btn" disabled={busy || !isOwner} onClick={() => void sign(`Send invoice #${current.id} to Reactive again`, { fn: "requeue", args: [current.id] })}>{busy ? "Signing…" : "Send again"}</button>
+                </div>
+              </div>
+            )}
             {current.status === "Scheduled" && (
               <>
                 <p className="banner ok">{scheduledNote(current)}. {current.ownerScheduled ? "You scheduled it: it skips the line and the approved list, but not the daily cap or the reserve." : "Nothing for you to do."}</p>

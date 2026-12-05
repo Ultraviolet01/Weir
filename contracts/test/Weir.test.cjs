@@ -440,4 +440,200 @@ describe("Weir on Reactive", function () {
     expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(10));
     expect(await vault.scheduleWait(0)).to.equal(0n);
   });
+
+  // ------------------------------------------------------------ callbacks that fail, and callbacks that must fit their gas
+
+  const later = async (sec) => { await network.provider.send("evm_increaseTime", [sec]); await network.provider.send("evm_mine"); };
+  // A Cron tick reaches react(); returns the callbacks it asked for without delivering any.
+  async function tickRaw(topic = CRON_TOPIC) {
+    const tick = { chainId, contractAddress: CRON_SOURCE, topic0: BigInt(topic), topic1: 0, topic2: 0, topic3: 0, data: "0x", blockNumber: 1, opCode: 1, blockHash: 0, txHash: 0, logIndex: 0 };
+    const rr = await (await asSystem((sg) => reactive.connect(sg).react(tick))).wait();
+    const reqs = rr.logs.map((l) => { try { return system.interface.parseLog(l); } catch { return null; } }).filter((e) => e?.name === "CallbackRequested");
+    const named = (n) => rr.logs.map((l) => { try { return reactive.interface.parseLog(l); } catch { return null; } }).filter((e) => e?.name === n);
+    return { reqs, named };
+  }
+  // Delivers one requested callback through the proxy with the given gas, relays what it emitted, returns the gas it used.
+  async function deliver(req, gasLimit = 770000) {
+    const payload = req.args.payload.slice(0, 10) + ethers.zeroPadValue(reactive.target, 32).slice(2) + req.args.payload.slice(74);
+    const tx = await proxy.sendTransaction({ to: req.args.recipient, data: payload, gasLimit });
+    const used = (await tx.wait()).gasUsed;
+    await relay(tx);
+    return used;
+  }
+
+  it("a runDue callback that gets no answer is asked for again, then Reactive gives up until the vault speaks", async function () {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    await relay(await vault.addSchedule(vendor.address, usd(1), 3600, now + 60, "bill"));
+    await later(120);
+    let t = await tickRaw();
+    expect(t.reqs.length).to.equal(1);
+    expect(await reactive.tries(vault.target)).to.equal(1n);
+    expect(await reactive.nextDue(vault.target)).to.equal(BigInt(now + 60)); // kept: the vault has not answered
+    expect(await reactive.pending()).to.equal(1n);
+    expect(await reactive.cronOn()).to.equal(true);
+    expect((await tickRaw()).reqs.length).to.equal(0); // not again straight away
+    await later(301);
+    expect((await tickRaw()).reqs.length).to.equal(1);
+    expect(await reactive.tries(vault.target)).to.equal(2n);
+    await later(301);
+    expect((await tickRaw()).reqs.length).to.equal(1);
+    expect(await reactive.tries(vault.target)).to.equal(3n);
+    await later(301);
+    t = await tickRaw(); // three requests, no answer: stop paying for ticks
+    expect(t.reqs.length).to.equal(0);
+    expect(t.named("GaveUp").length).to.equal(1);
+    expect(await reactive.nextDue(vault.target)).to.equal(0n);
+    expect(await reactive.pending()).to.equal(0n);
+    expect(await reactive.cronOn()).to.equal(false);
+    // The vault speaking again (any owner action that announces a due time) starts it over.
+    await relay(await vault.addSchedule(vendor.address, usd(1), 3600, now + 90, "bill 2"));
+    expect(await reactive.tries(vault.target)).to.equal(0n);
+    expect((await tickRaw()).reqs.length).to.equal(1);
+  });
+
+  it("a runDue callback that lands answers Reactive: it is asked once, and the bill is paid", async function () {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    await relay(await vault.addSchedule(vendor.address, usd(2), 3600, now + 60, "bill"));
+    await later(120);
+    const before = await usdc.balanceOf(vendor.address);
+    const t = await tickRaw();
+    expect(t.reqs.length).to.equal(1);
+    await deliver(t.reqs[0]);
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(2));
+    expect(await reactive.tries(vault.target)).to.equal(0n);
+    expect(await reactive.nextDue(vault.target)).to.equal(BigInt(now + 60 + 3600)); // the vault named the next one
+    await later(301);
+    expect((await tickRaw()).reqs.length).to.equal(0);
+  });
+
+  it("a vault has a fixed number of active recurring bills; stopping one frees its place", async function () {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    const max = Number(await vault.MAX_ACTIVE_SCHEDULES());
+    for (let i = 0; i < max; i++) await vault.addSchedule(vendor.address, usd(1), 3600, now + 1e6, "b" + i);
+    await expect(vault.addSchedule(vendor.address, usd(1), 3600, now + 1e6, "one too many")).to.be.revertedWithCustomError(vault, "TooMany");
+    await vault.stopSchedule(3);
+    await vault.stopSchedule(3); // stopping twice changes nothing
+    await vault.addSchedule(vendor.address, usd(1), 3600, now + 1e6, "replacement");
+    await expect(vault.addSchedule(vendor.address, usd(1), 3600, now + 1e6, "full again")).to.be.revertedWithCustomError(vault, "TooMany");
+  });
+
+  it("bills the daily cap rolls over wait for the owner once the list of waiting bills is full", async function () {
+    const max = Number(await vault.MAX_SCHEDULED());
+    await vault.setLimits(usd(10), usd(1)); // every 2 USDC bill is over today's cap
+    for (let i = 0; i < max + 2; i++) await relay(await vault.connect(vendor).fileInvoice(usd(2), "r" + i));
+    for (let i = 0; i < max; i++) expect((await vault.getInvoice(i)).status, "invoice " + i).to.equal(6n); // Scheduled
+    for (const i of [max, max + 1]) {
+      const v = await vault.getInvoice(i);
+      expect(v.status).to.equal(2n); // Waiting: the owner decides
+      expect(v.reason).to.equal(3n); // OverDailyCap
+    }
+    await expect(vault.authorize(max, 0)).to.be.revertedWithCustomError(vault, "TooMany"); // no room yet
+    await vault.release(0); // the owner pays one now, which frees its place
+    await vault.authorize(max, (await ethers.provider.getBlock("latest")).timestamp + 1e6);
+    expect((await vault.getInvoice(max)).status).to.equal(6n);
+  });
+
+  it("at most 20 bills wait for cash; the rest wait for the owner, and a top-up pays them over several callbacks", async function () {
+    await vault.withdraw(owner.address, usd(100));
+    await vault.setLimits(usd(10), usd(1000));
+    for (let i = 0; i < 22; i++) await relay(await vault.connect(vendor).fileInvoice(usd(1), "s" + i));
+    expect((await vault.shortIds()).length).to.equal(20);
+    for (const i of [20, 21]) { const v = await vault.getInvoice(i); expect(v.status).to.equal(2n); expect(v.reason).to.equal(4n); } // Waiting, NoFunds
+    expect(await reactive.short(vault.target)).to.equal(true);
+
+    // A deposit: Reactive asks for retryShort. One callback cannot pay 20 bills in its gas, so it pays what fits,
+    // says it has more to do (NextDue is "now"), and Reactive's clock sends the next callback.
+    const before = await usdc.balanceOf(vendor.address);
+    const rc = await (await usdc.mint(vault.target, usd(100))).wait();
+    const used = [];
+    for (const log of rc.logs) {
+      const rr = await (await asSystem((sg) => reactive.connect(sg).react(logRecord(log)))).wait();
+      for (const l of rr.logs) { const ev = (() => { try { return system.interface.parseLog(l); } catch { return null; } })(); if (ev?.name === "CallbackRequested") used.push(await deliver(ev)); }
+    }
+    const paidFirst = (await usdc.balanceOf(vendor.address)) - before;
+    expect(paidFirst).to.be.greaterThan(0n);
+    expect(paidFirst).to.be.lessThan(usd(20)); // not all of them fit in one callback
+    expect(await reactive.cronOn()).to.equal(true); // the vault asked for the clock
+    for (let round = 0; round < 12 && (await vault.shortIds()).length > 0; round++) {
+      await later(1);
+      const t = await tickRaw();
+      for (const r of t.reqs) used.push(await deliver(r));
+    }
+    expect((await usdc.balanceOf(vendor.address)) - before).to.equal(usd(20));
+    expect(await reactive.short(vault.target)).to.equal(false);
+    for (const g of used) expect(g).to.be.lessThanOrEqual(770000n);
+    console.log("      callbacks used", used.length, "gas each:", used.map((g) => g.toString()).join(", "));
+  });
+
+  it("20 recurring bills due at once are paid over several callbacks, each within its gas", async function () {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    const max = Number(await vault.MAX_ACTIVE_SCHEDULES());
+    await vault.setLimits(usd(10), usd(1000));
+    for (let i = 0; i < max - 1; i++) await vault.addSchedule(vendor.address, usd(1), 3600, now + 60, "b" + i);
+    await relay(await vault.addSchedule(vendor.address, usd(1), 3600, now + 60, "last")); // announces the due time to Reactive
+    await later(120);
+    const before = await usdc.balanceOf(vendor.address);
+    const used = [];
+    for (let round = 0; round < 15 && (await usdc.balanceOf(vendor.address)) - before < usd(max); round++) {
+      const t = await tickRaw();
+      for (const r of t.reqs) used.push(await deliver(r));
+      await later(1);
+    }
+    expect((await usdc.balanceOf(vendor.address)) - before).to.equal(usd(max));
+    for (const g of used) expect(g).to.be.lessThanOrEqual(770000n);
+    console.log("      callbacks used", used.length, "gas each:", used.map((g) => g.toString()).join(", "));
+  });
+
+  it("recurring bills and scheduled invoices all due at once, every list full, are paid over several callbacks with no failure", async function () {
+    const max = Number(await vault.MAX_ACTIVE_SCHEDULES());
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    await vault.setLimits(usd(10), usd(1000));
+    await usdc.mint(vault.target, usd(500));
+    for (let i = 0; i < Number(await vault.MAX_SCHEDULED()); i++) {
+      await vault.connect(vendor).fileInvoice(usd(11), "big" + i); // over the line: Waiting
+      await vault.authorize(i, now + 60 + i); // paid by the clock once the date arrives
+    }
+    for (let i = 0; i < max - 1; i++) await vault.addSchedule(vendor.address, usd(1), 3600, now + 60, "b" + i);
+    await relay(await vault.addSchedule(vendor.address, usd(1), 3600, now + 60, "last"));
+    await later(200);
+    const before = await usdc.balanceOf(vendor.address);
+    const want = usd(max) + usd(11) * BigInt(await vault.MAX_SCHEDULED());
+    const used = [];
+    for (let round = 0; round < 30 && (await usdc.balanceOf(vendor.address)) - before < want; round++) {
+      for (const r of (await tickRaw()).reqs) used.push(await deliver(r)); // a failing callback would throw here
+      await later(1);
+    }
+    expect((await usdc.balanceOf(vendor.address)) - before).to.equal(want);
+    expect(used.reduce((m, g) => (g > m ? g : m), 0n)).to.be.lessThanOrEqual(770000n);
+    console.log("      callbacks used", used.length, "most gas in one:", used.reduce((m, g) => (g > m ? g : m), 0n).toString());
+  });
+
+  it("the most a callback has to read (every capped list full, none due) stays inside what a callback can spare", async function () {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    for (let i = 0; i < Number(await vault.MAX_ACTIVE_SCHEDULES()); i++) await vault.addSchedule(vendor.address, usd(1), 3600, now + 1e6 + i, "b" + i);
+    for (let i = 0; i < Number(await vault.MAX_SCHEDULED()); i++) {
+      await vault.connect(vendor).fileInvoice(usd(11), "big" + i); // over the line: Waiting
+      await vault.authorize(i, now + 1e6 + i); // scheduled for later
+    }
+    const ru = (await (await vault.connect(proxy).runDue(reactive.target)).wait()).gasUsed;
+    const rs = (await (await vault.connect(proxy).retryShort(reactive.target)).wait()).gasUsed;
+    console.log("      runDue", ru.toString(), "retryShort", rs.toString(), "gas, with every list full");
+    expect(ru).to.be.lessThan(350000n); // the bookkeeping GAS_FLOOR keeps room for
+    expect(rs).to.be.lessThan(350000n);
+  });
+
+  it("a queued bill whose callback never landed can be sent again, by its owner or payee, after 10 minutes", async function () {
+    // The callback for this bill is lost: nothing delivers settle().
+    const rc = await (await vault.connect(vendor).fileInvoice(usd(4), "INV-lost")).wait();
+    expect((await vault.getInvoice(0)).status).to.equal(1n); // Queued
+    await expect(vault.connect(vendor).requeue(0)).to.be.revertedWithCustomError(vault, "TooSoon");
+    await later(601);
+    await expect(vault.connect(stranger).requeue(0)).to.be.revertedWithCustomError(vault, "NotOwner");
+    const before = await usdc.balanceOf(vendor.address);
+    const calls = await relay(await vault.connect(vendor).requeue(0)); // InvoiceQueued again: Reactive asks again
+    expect(calls).to.include(vault.interface.getFunction("settle").selector);
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(4));
+    await expect(vault.requeue(0)).to.be.revertedWithCustomError(vault, "NotWaiting"); // paid: nothing to send
+    await expect(vault.requeue(99)).to.be.revertedWithCustomError(vault, "NotWaiting");
+  });
 });

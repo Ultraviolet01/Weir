@@ -47,6 +47,7 @@ export const vaultAbi = parseAbi([
   "function authorize(uint256 id, uint64 at)",
   "function release(uint256 id)",
   "function reject(uint256 id)",
+  "function requeue(uint256 id)",
   "function addSchedule(address payee, uint128 amount, uint32 everySeconds, uint64 firstDue, string label) returns (uint256)",
   "function stopSchedule(uint256 sid)",
   "function setPaused(bool p)",
@@ -80,6 +81,8 @@ export const vaultAbi = parseAbi([
   "error BadInvoice()",
   "error NotWaiting()",
   "error BadSchedule()",
+  "error TooMany()",
+  "error TooSoon()",
 ]);
 
 export const factoryAbi = parseAbi([
