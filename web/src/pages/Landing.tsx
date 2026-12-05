@@ -35,7 +35,7 @@ export default function Landing() {
 
       <section className="wrap hero">
         <h1>Pays your bills.<br />Only the ones you trust.</h1>
-        <p>Vendors you approve file invoices straight to your company's vault. A contract on Reactive Network sees each one within about a second and pays it if it is under your line. Anything bigger waits for you, and wallets you never approved cannot file at all. No bot, no server, nothing to run.</p>
+        <p>Vendors you approve file invoices straight to your company's vault. A contract on Reactive Network sees each one and pays it, about two seconds after it is filed, if it is under your line. Anything bigger waits for you, and wallets you never approved cannot file at all. No bot, no server, nothing to run.</p>
         <div className="head-actions">
           <a className="btn pill-btn" href="#/start">Get started</a>
           <a className="btn ghost pill-btn" href="#/app/overview">See the demo</a>

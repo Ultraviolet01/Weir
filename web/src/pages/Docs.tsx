@@ -40,7 +40,8 @@ export default function Docs() {
             <p className="lead">Weir pays a company's bills in USDC by itself, within rules the owner sets. Vendors the owner approved file invoices into a vault. A contract on Reactive Network sees each one and pays it if it passes the rules. Anything else waits for the owner, with the reason.</p>
 
             <h2>The problem</h2>
-            <p>A small team paying vendors in stablecoins has two bad options. Either someone signs every payment by hand, which is slow and easy to forget, or the company hands a bot a key, which is a risk. And a public invoice link can be spammed by anyone who finds it.</p>
+            <p>A company's treasury team spends its week on routine payments. Every vendor invoice is checked against the approved vendor list, compared with spending limits and the cash reserve, approved, and paid by hand, often by one person who holds the keys. Due dates get missed, and a payment that is short of cash waits until someone notices. On chain the options are worse: someone signs every payment by hand, which is slow and easy to forget, or the company hands a bot a key, which is a risk. And a public invoice link can be spammed by anyone who finds it.</p>
+            <p>The scale is large. The FBI's Internet Crime Complaint Center recorded $20.877 billion in reported losses in 2025, up 26% from 2024, and business email compromise, where a fraudster takes over or imitates a business email account to redirect a payment, was $3.05 billion of that (<a href="https://www.ic3.gov/AnnualReport/Reports/2025_IC3Report.pdf">2025 Internet Crime Report</a>).</p>
 
             <h2>What Weir does</h2>
             <ul className="plain">
@@ -89,6 +90,9 @@ vault.runDue() when it is due                     the vault and drops the tick w
             <h3>Scheduling and the clock</h3>
             <p>A bill can be paid on a date, or as soon as the vault can cover it and keep the reserve. Recurring bills run on Reactive's clock. The clock is switched on only while something is due, so an idle vault costs nothing. It speeds up as the next bill nears: about every 2 minutes within 15 minutes, every 17 minutes within 5 hours, and every 3 hours beyond that.</p>
 
+            <h3>When Reactive misses</h3>
+            <p>Reactive does not retry a failed callback. Weir covers that itself. A queued invoice whose callback never landed can be sent again, by its owner or its payee, after 10 minutes (<b>Send again</b> on Invoices). If Reactive gives up on a recurring bill after three tries, the owner's <b>Wake Reactive</b> on Recurring starts its clock again. Both were proven live: see <a href={GITHUB + "/blob/main/docs/FAILURE-TEST.md"}>the failure test</a>.</p>
+
             <h3>The AI parts are advice only</h3>
             <p>Claude reads invoice files and writes short notes. It never moves money. The vault's rules and the owner's signature decide every payment.</p>
           </section>
@@ -125,6 +129,8 @@ vault.runDue() when it is due                     the vault and drops the tick w
             <p>On a waiting invoice or an access request, Ask Weir writes a short plain-English note. It is advice only.</p>
             <h3>Access requests</h3>
             <p>An unapproved wallet can send you a name and a note, but no invoice. The request appears under Payees, with Approve and Dismiss. At most 10 wait at once, one per wallet, and you can turn requests off.</p>
+            <h3>Several companies</h3>
+            <p>One wallet can own several companies, up to 20. Each is its own vault with its own USDC, vendors and rules, and Reactive watches every one. Fund each vault's callback ETH separately.</p>
             <h3>Pause and reserve</h3>
             <p>Pause stops all automatic payments at once. The reserve is cash the vault keeps back: a payment that would leave less than the reserve waits.</p>
             <h3>Activity and reports</h3>
@@ -152,6 +158,8 @@ vault.runDue() when it is due                     the vault and drops the tick w
             <p>Ask it to send a request from the link, with a name and a note. Approve it on Payees, then the vendor clicks "I've been approved: check again."</p>
             <h3>The scan held my invoice</h3>
             <p>Held means a flag was raised: changed bank details, a repeated invoice number, pressure to pay today, or text aimed at an AI. Confirm with the vendor through a channel you already trust before you file it. The file does not reach the vault from the scan.</p>
+            <h3>An invoice has stayed Queued</h3>
+            <p>Reactive's callback did not land. After 10 minutes, open the invoice on Invoices and click <b>Send again</b>; the owner or the payee can. For a recurring bill that has stopped paying, use <b>Wake Reactive</b> on Recurring.</p>
             <h3>Old or missing history</h3>
             <p>The public RPC serves about 3.5 days of event history in the dashboard. Older payments are still on chain in the explorer.</p>
             <h3>Where do I report a problem?</h3>
@@ -162,17 +170,22 @@ vault.runDue() when it is due                     the vault and drops the tick w
             <h2>Roadmap</h2>
             <h3>Done (testnet)</h3>
             <ul className="plain">
-              <li>Vault, factory and reactive contracts on Unichain Sepolia and Reactive Lasna, with 23 contract tests.</li>
+              <li>Vault, factory and reactive contracts on Unichain Sepolia and Reactive Lasna, with 39 contract tests.</li>
               <li>Approved-vendor filing, the line, the daily cap, the reserve, and access requests from unknown wallets.</li>
               <li>Scheduled and recurring bills on Reactive's clock.</li>
               <li>Invoice files and photos read by Claude, flagged, and filed for vendors in one signature.</li>
-              <li>An end-to-end recorded run: 26 of 26 checks passed on chain, with every transaction linked in the evidence file.</li>
+              <li>A live end-to-end run on the deployed contracts: 25 of 25 checks passed on chain, origin to callback in about 2 seconds, with every transaction linked in the evidence file.</li>
+              <li>A failure and its recovery, live: Reactive starved of lREACT, an invoice left queued, then sent again and paid (12 of 12 checks).</li>
             </ul>
             <h3>Next (proposed, not committed)</h3>
             <ul className="plain">
-              <li>An independent security review of the contracts before any real money.</li>
+              <li>An independent security review of the contracts, then a mainnet deployment.</li>
+              <li>Scheduled cross-chain payments: swap or bridge USDC on a deposit or on a date, then pay a vendor on another chain.</li>
+              <li>Other tokens and chains.</li>
               <li>More than one owner, so one person cannot change the rules alone.</li>
-              <li>Vendors see the status of their own invoices.</li>
+              <li>A line and a daily cap for each vendor.</li>
+              <li>Approve a waiting bill from the alert email.</li>
+              <li>Check an invoice against a purchase order or contract amount.</li>
             </ul>
             <p className="muted">Weir is testnet only. It is not audited, and it should not hold real money.</p>
           </section>
