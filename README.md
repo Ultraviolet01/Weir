@@ -5,7 +5,7 @@ Weir pays a company's bills by itself. The owner approves vendors and sets a lim
 Built for the Reactive Omni Buildathon, track **Set It and Forget It**.
 
 - Site: https://tryweir.vercel.app
-- Demo video (under 3 minutes): https://youtu.be/gHsOfeOkCYw
+- Demo video (under 3 minutes): https://youtu.be/2slag6uFAhk
 - Full evidence, every transaction: [`docs/EVIDENCE.md`](docs/EVIDENCE.md)
 - A failure and its recovery, live: [`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md)
 
