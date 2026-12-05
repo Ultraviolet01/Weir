@@ -29,18 +29,27 @@ Built for the Reactive Omni Buildathon, track **Set It and Forget It**.
 - **Scan invoices:** the owner drops PDFs or photos in. Claude reads them and flags anything odd. It only advises; the vault's rules decide.
 - **Email notices** from a small notifier service when a vendor asks for approval, a bill waits, is paid, or the vault runs short.
 
-## How the loop works
+## How it works
 
-```
-Unichain Sepolia                                   Reactive Lasna
-─────────────────                                  ──────────────
-vendor: fileInvoice ──── InvoiceQueued ─────────▶  WeirReactive.react()
-vault.settle(id)  ◀──── callback proxy ───────────  requests the callback
-  checks: approved payee, under the line, daily cap, cash + reserve, not paused
-  pays the vendor in USDC
+```mermaid
+flowchart LR
+  V["Vendor<br/>files an invoice"] -->|"1. InvoiceQueued"| U
+  subgraph U["Unichain Sepolia"]
+    VAULT["Weir vault<br/>holds the USDC and the rules"]
+  end
+  U -->|"2. event seen"| R
+  subgraph R["Reactive Lasna"]
+    RX["Weir reactive contract<br/>reacts, also runs the clock"]
+  end
+  R -->|"3. callback, about 2 s later"| VAULT
+  VAULT -->|"4. checks the rules, pays USDC"| P["Vendor is paid"]
+  O["Owner<br/>sets the rules once"] -.-> VAULT
 ```
 
-Only Weir's reactive contract, through Reactive's callback proxy, can call the vault's callbacks.
+1. The owner sets the rules once. A vendor files an invoice.
+2. Reactive sees the invoice on Unichain.
+3. Reactive calls the vault back. Only Weir's reactive contract can.
+4. The vault checks the rules (approved payee, under the line, daily cap, cash and reserve, not paused) and pays.
 
 ## Deployed contracts (testnet)
 
