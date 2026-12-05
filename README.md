@@ -115,7 +115,13 @@ Fund one key with Unichain Sepolia ETH and about 3 lREACT (send Sepolia ETH to t
 
 ## Roadmap (not built)
 
-Scheduled cross-chain payments: swap or bridge USDC on a deposit, or at an exact date and time, then pay a vendor on another chain. Weir does none of this today: it holds and pays USDC on Unichain Sepolia only.
+- **Scheduled cross-chain payments.** Swap or bridge USDC when a deposit arrives, or at an exact date and time, then pay a vendor on another chain. Weir does none of this today: it holds and pays USDC on Unichain Sepolia only.
+- **Other tokens and chains.** Pay in USDT and other stablecoins, and run vaults on more chains Reactive supports.
+- **Mainnet.** A separate deployment (Reactive's mainnet and testnet can't be mixed in one flow), after an audit and with a hard cap on what a vault can hold.
+- **More than one owner.** A multisig-style owner, or an approver role that can release waiting bills but can't change the rules.
+- **Per-vendor limits.** A line and a daily cap for each payee, not one for the whole vault.
+- **Approve by email.** Release a waiting bill from the alert email, with a signature, without opening the site.
+- **Invoice-to-contract matching.** Check an invoice against a purchase order or contract amount before it can be paid.
 
 ## License
 
