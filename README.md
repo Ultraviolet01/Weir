@@ -54,24 +54,30 @@ Screens from the demo run. The owner signs once to set the rules; after that, no
 ## How it works
 
 ```mermaid
-flowchart LR
-  V["Vendor<br/>files an invoice"] -->|"1. InvoiceQueued"| U
-  subgraph U["Unichain Sepolia"]
-    VAULT["Weir vault<br/>holds the USDC and the rules"]
-  end
-  U -->|"2. event seen"| R
-  subgraph R["Reactive Lasna"]
-    RX["Weir reactive contract<br/>reacts, also runs the clock"]
-  end
-  R -->|"3. callback, about 2 s later"| VAULT
-  VAULT -->|"4. checks the rules, pays USDC"| P["Vendor is paid"]
-  O["Owner<br/>sets the rules once"] -.-> VAULT
+flowchart TD
+  A["1. Owner sets the rules once<br/>approved vendors, the line,<br/>daily cap, reserve"]
+  B["2a. Vendor files an invoice<br/>through the owner's link"]
+  C["2b. Owner drops in PDF or photo invoices<br/>Claude reads and flags anything odd<br/>Owner signs once"]
+  V["3. Weir vault on Unichain Sepolia<br/>holds the USDC and the rules"]
+  R["4. Weir reactive contract on Reactive Lasna<br/>sees the invoice about 1 second later"]
+  K["5. Reactive calls the vault back<br/>about 2 seconds after the invoice"]
+  OK["6a. Under the line: the vault checks<br/>the rules and pays the vendor in USDC"]
+  W["6b. Over the line: it waits for the owner,<br/>who pays it or schedules it"]
+
+  A --> V
+  B --> V
+  C --> V
+  V -->|"InvoiceQueued event"| R
+  R --> K
+  K --> OK
+  K --> W
 ```
 
-1. The owner sets the rules once. A vendor files an invoice.
-2. Reactive sees the invoice on Unichain.
-3. Reactive calls the vault back. Only Weir's reactive contract can.
-4. The vault checks the rules (approved payee, under the line, daily cap, cash and reserve, not paused) and pays.
+1. The owner sets the rules once: which vendors are approved, the line (the most one payment can be without the owner), the daily cap and the reserve.
+2. Invoices arrive two ways. A vendor files through the owner's link, or the owner drops in PDFs and photos, Claude reads them and flags anything odd, and the owner files the good ones with one signature. Claude only advises; the vault's rules decide.
+3. Reactive sees each invoice on Unichain and calls the vault back. Only Weir's reactive contract can.
+4. The vault checks the rules again (approved payee, under the line, daily cap, cash and reserve, not paused). If all pass it pays. If not, the bill waits for the owner.
+5. Scheduled bills, recurring bills and bills waiting for cash are paid later by the same loop, on Reactive's clock or when a deposit arrives.
 
 ## Deployed contracts (testnet)
 
