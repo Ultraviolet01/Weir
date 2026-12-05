@@ -16,6 +16,8 @@ https://github.com/user-attachments/assets/e2625d13-8afb-4557-9f62-cb4a766a352a
 
 **The problem.** Paying bills on chain is manual. Someone has to be online to review each invoice, send each payment, remember each due date, and top up when cash runs short. Automating it usually means writing contracts or running a bot with a key, which a small company or one person won't do. And an open invoice link invites spam and fraud.
 
+**The scale.** The FBI's Internet Crime Complaint Center recorded $20.877 billion in reported losses in 2025, up 26% from 2024 ([2025 Internet Crime Report](https://www.ic3.gov/AnnualReport/Reports/2025_IC3Report.pdf)). Business email compromise, where a fraudster takes over or imitates a business email account to redirect a payment, was $3.05 billion of that, and $2.77 billion in 2024 ([2024 report](https://www.ic3.gov/AnnualReport/Reports/2024_IC3Report.pdf)).
+
 **What we did.**
 - **Rules instead of clicks.** The owner sets the rules once: approved vendors, a line, a daily cap, a reserve. Inside them, bills pay themselves. Outside them, they wait for the owner.
 - **Reactive is the payer.** No bot and no server of ours sends a payment. A reactive contract on Reactive Lasna watches the vault on Unichain Sepolia and calls it back to pay, about 2 seconds after the invoice.
