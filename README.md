@@ -80,7 +80,8 @@ Vendor: vault.fileInvoice ── InvoiceQueued ───────▶  WeirRea
 vault.settle(id)  ◀── callback proxy ─────────────────────────────────────┘
   pays if approved payee, under the line, inside the daily cap and cash
   short of cash ── ShortBy ───────────────────────▶  remembers the vault is short
-USDC.transfer(vault) ── Transfer ─────────────────▶  callback vault.retryShort()
+USDC.transfer(vault) ── Transfer ─────────────────▶  callback vault.retryShort(), on every deposit
+                                                       until the vault says ShortCleared
 vault.addSchedule / authorize(id, date) / cap hit
                     ── NextDue(at) ───────────▶  remembers when the vault next needs the clock;
                                                      subscribes to a Cron tick only while something is due:
@@ -93,7 +94,7 @@ vault.runDue()  ◀── callback when due ────────────
 2. The founder approves vendor wallets and sets two numbers: the line (most one payment may be) and the daily cap.
 3. A vendor opens the founder's invoice link and connects the wallet it wants paid. Not approved yet: the vault refuses its invoices, so the page offers one thing: ask to be approved (a name and a note, no amount). The request appears under the founder's **Needs you** and on **Payees**, with Approve and Dismiss. At most 10 requests wait at once, a wallet can have one, and a dismissed wallet cannot ask again. Approved: the vendor files it. Under the line, the vault queues it and Reactive pays it. Over the line or past the daily cap, it waits on the founder's dashboard, with the reason.
 4. On every callback the vault checks again: approved payee, under the line, daily cap, cash plus the owner's reserve, not paused. Only Weir's reactive contract, through Reactive's callback proxy, can call it.
-5. Over the line, a bill waits for the owner. The owner can pay it now, or schedule it with one signature: on a date, or "as soon as the vault can cover it and still keep the reserve". A scheduled bill skips the line and the approved list, but not the daily cap, the cash or the reserve. Reactive pays it when the date arrives or the deposit that covers it lands.
+5. Over the line, a bill waits for the owner. The owner can pay it now (an owner override: it skips the line, the approved list, the daily cap and the reserve, and does not count toward the daily cap), or schedule it with one signature: on a date, or "as soon as the vault can cover it and still keep the reserve". A scheduled bill skips the line and the approved list, but not the daily cap, the cash or the reserve. Reactive pays it when the date arrives or the deposit that covers it lands.
 6. Past the daily cap, an approved bill under the line is not left for the owner: it is paid after midnight UTC.
 
 ## Repository
@@ -104,7 +105,7 @@ vault.runDue()  ◀── callback when due ────────────
 | `contracts/contracts/WeirFactory.sol` | Creates one vault per company and emits `VaultCreated` |
 | `contracts/contracts/WeirReactive.sol` | The reactive contract on Lasna: subscriptions, `react()`, callbacks, and a Cron tick it subscribes to only while a vault has something due |
 | `contracts/contracts/reactive-lib/` | Reactive's Omni base contracts (`AbstractReactive`, `AbstractCallback`), copied unchanged from `Reactive-Network/reactive-lib-omni` |
-| `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (23 tests) |
+| `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (27 tests) |
 | `docs/EVIDENCE.md`, `docs/sample-treasury-report.xlsx` | Transaction evidence and a sample Excel report from that run |
 | `contracts/scripts/deploy.cjs` | Deploys to Lasna and Unichain Sepolia and wires them together |
 | `web/` | Landing page, founder dashboard, vendor invoice page (React, Vite, viem) |
@@ -117,7 +118,7 @@ vault.runDue()  ◀── callback when due ────────────
 ## Check it
 
 1. Run `npm run verify`. See `VERIFY PASSED: contracts and web`. It runs the contract tests and the web tests, then builds the site.
-2. Run `cd contracts && npm test`. See 23 passing tests, including:
+2. Run `cd contracts && npm test`. See 27 passing tests, including:
    - "pays an approved payee under the line through a Reactive callback"
    - "refuses an invoice from a wallet the owner has not approved: no spam"
    - "pays a short bill as soon as the vault is topped up"
@@ -130,9 +131,13 @@ vault.runDue()  ◀── callback when due ────────────
    - "the owner files scanned invoices for approved payees, in one transaction, and Reactive pays them"
    - "the same invoice number from the same payee is refused, whoever files it"
    - "uses a slow clock while the next bill is far away and a faster one as it nears"
+   - "a recurring bill that cannot be paid waits for its trigger instead of firing on every tick"
+   - "a recurring bill short of cash waits for a deposit, then pays"
+   - "a recurring bill blocked by the daily cap waits for the next UTC day, not for every tick"
+   - "the retry flag survives a retry callback that never arrives"
    - "refuses callbacks that are not from the proxy, or not from Weir's reactive contract"
 
-3. Run `cd web && npm test`. See 19 passing tests, 9 of them for the AI functions: owner-only access, vendor names matching apart from a legal suffix, a hostile model answer clamped, duplicate and currency checks that do not depend on the model, and refusal of bad uploads before any AI call.
+3. Run `cd web && npm test`. See 21 passing tests, 11 of them for the AI functions: owner-only access, vendor names matching apart from a legal suffix, a payee the model picked being checked against the vendor name, a foreign currency being flagged, a hostile model answer clamped, duplicate and currency checks that do not depend on the model, and refusal of bad uploads before any AI call.
 4. Run `cd notifier && npm test`. See 2 passing tests: the email text for each vault event, and that a sign-up is accepted only from the vault's owner with a fresh signature.
 5. Optional, with a key: `cd web && ANTHROPIC_KEY=… npx tsx scripts/scan-live.ts <vault> <owner key file>` reads the sample invoices and prints what Weir noticed.
 
@@ -178,8 +183,8 @@ You need one key funded on two chains:
 | System contract | Reactive Lasna | `0x8888888888888888888888888888888888888888` |
 | Callback proxy | Unichain Sepolia | `0x775c9B990ADe401060B78D0e98684eEf8d2466C1` |
 | USDC (Circle) | Unichain Sepolia | `0x31d0220469e10c4E71834a79b1f276d740d3768F` |
-| WeirReactive | Reactive Lasna | `0x02D3FA989cA91819D91B9F4bA6eb6d71c75cE37E` |
-| WeirFactory | Unichain Sepolia | `0xE0bcd65A94F5399c657DC5e8A9C2415BB9fa14C4` |
+| WeirReactive | Reactive Lasna | `0x925E718EA3faB96a4181FD650a08a150D20316Df` |
+| WeirFactory | Unichain Sepolia | `0x2d1aFcf2F63B640b157Fe98AE84E6148a293D2DB` |
 
 ## The loop, on chain
 
@@ -215,6 +220,9 @@ You need one key funded on two chains:
 - Each callback is paid by the vault in Unichain Sepolia ETH. A vault with no ETH and some debt stops receiving callbacks until it is topped up (the Vault page shows the balance).
 - Reactive's Cron tick is billed whether or not anything is due, so the reactive contract subscribes only while some vault has something due, and picks the tick by how far away that is: about every 2 minutes within 15 minutes, every 17 minutes within 5 hours, every 3 hours beyond. A tick serves at most 10 vaults and reads every watched vault's due time, so a single reactive contract suits a few hundred vaults. Every Reactive reaction costs it about 0.025 lREACT on Lasna at today's gas price; keep it funded (send lREACT to it, or `depositTo` on the system contract).
 - A vault's callback can pay at most 8 scheduled invoices per call; the rest are served on the next tick.
+- A recurring bill that cannot be paid (the vault is paused, short of cash, over the daily cap, or the payee is not approved) does not make Reactive call the vault on every tick. It waits for what could change the outcome: a deposit, an unpause, an approval, a change to the limits or the reserve, or the next UTC day for the daily cap. Until then Reactive's clock is off for it. A missed bill is paid once the block clears, and a bill that missed several periods catches up one period per tick.
+- Reactive keeps retrying a short vault on every deposit until the vault emits `ShortCleared`, so a retry callback that fails (for example when the vault has no ETH for callbacks) is tried again on the next deposit. Each of those deposits costs one callback.
+- The scan: an invoice in another currency stays locked until the owner types its USDC amount (Weir does not convert), and a row whose payee name differs from the vendor on the document is not ticked by default. The model's payee choice is never trusted on its own: the name is compared in code.
 - The AI is advice. Its notes and flags never block or release a payment: the vault's rules and the owner's signature do. Documents are sent to Anthropic's API to be read and are not stored by Weir. PDFs up to about 3 MB, photos are shrunk to 1,600 px (HEIC: share as JPEG); at most 20 invoices are filed per signature, and at most 80 AI requests an hour per vault. Each invoice filed from a scan that is under the line makes Reactive react once (about 0.025 lREACT).
 - Access requests are the one thing a stranger can write to a vault: a name and a note, at most 10 pending, one per wallet. The owner can turn requests off on the Payees page.
 - An approved vendor can file as many invoices as it likes. The line and the daily cap bound what it can be paid without the owner, and the owner can remove its approval at any time.

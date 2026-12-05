@@ -354,4 +354,90 @@ describe("Weir on Reactive", function () {
     const fake = { chainId, contractAddress: vault.target, topic0: 0, topic1: 0, topic2: 0, topic3: 0, data: "0x", blockNumber: 0, opCode: 0, blockHash: 0, txHash: 0, logIndex: 0 };
     await expect(reactive.react(fake)).to.be.revertedWithCustomError(reactive, "NotAuthorized");
   });
+
+  it("a recurring bill that cannot be paid waits for its trigger instead of firing on every tick", async function () {
+    const waits = async () => (await vault.queryFilter(vault.filters.ScheduleWaiting())).length;
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    await relay(await vault.addSchedule(vendor.address, usd(3), 3600, now + 60, "Monthly hosting"));
+    await relay(await vault.setPaused(true));
+    await network.provider.send("evm_increaseTime", [120]);
+    await network.provider.send("evm_mine");
+    await runDue(); // the first attempt fails: payments are paused
+    expect(await waits()).to.equal(1);
+    expect(await vault.scheduleWait(0)).to.equal(5n); // Paused
+    expect(await reactive.cronOn()).to.equal(false); // it waits for an unpause, so no clock bills meanwhile
+    for (let i = 0; i < 3; i++) {
+      await network.provider.send("evm_increaseTime", [130]);
+      await network.provider.send("evm_mine");
+      await runDue();
+    }
+    expect(await waits()).to.equal(1); // no more callbacks for a bill that cannot pay
+
+    const before = await usdc.balanceOf(vendor.address);
+    await relay(await vault.setPaused(false)); // the trigger
+    await runDue();
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(3));
+    expect(await vault.scheduleWait(0)).to.equal(0n);
+  });
+
+  it("a recurring bill short of cash waits for a deposit, then pays", async function () {
+    await vault.withdraw(owner.address, usd(98)); // 2 USDC left
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    await relay(await vault.addSchedule(vendor.address, usd(3), 3600, now + 60, "Monthly hosting"));
+    await network.provider.send("evm_increaseTime", [120]);
+    await network.provider.send("evm_mine");
+    await runDue();
+    expect(await vault.scheduleWait(0)).to.equal(4n); // NoFunds
+    expect(await reactive.short(vault.target)).to.equal(true);
+    expect(await reactive.cronOn()).to.equal(false);
+
+    const before = await usdc.balanceOf(vendor.address);
+    const calls = await relay(await usdc.mint(vault.target, usd(20)));
+    expect(calls).to.include(vault.interface.getFunction("retryShort").selector);
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(3));
+    expect(await reactive.short(vault.target)).to.equal(false); // nothing is short any more
+    expect(await reactive.nextDue(vault.target)).to.equal(BigInt(now + 60 + 3600)); // and the next bill is on the clock
+  });
+
+  it("the retry flag survives a retry callback that never arrives", async function () {
+    await vault.withdraw(owner.address, usd(98));
+    await relay(await vault.connect(vendor).fileInvoice(usd(5), "INV-short"));
+    expect(await reactive.short(vault.target)).to.equal(true);
+    // A deposit whose callback is lost: Reactive reacts to it, but nothing delivers the call.
+    const rc = await (await usdc.mint(vault.target, usd(20))).wait();
+    for (const log of rc.logs) await asSystem((sg) => reactive.connect(sg).react(logRecord(log)));
+    expect((await vault.getInvoice(0)).status).to.equal(3n); // still Short
+    expect(await reactive.short(vault.target)).to.equal(true); // the flag is still set
+    await relay(await usdc.mint(vault.target, usd(1))); // the next deposit asks again, and this one is delivered
+    expect((await vault.getInvoice(0)).status).to.equal(4n);
+    expect(await reactive.short(vault.target)).to.equal(false);
+  });
+
+  it("a recurring bill blocked by the daily cap waits for the next UTC day, not for every tick", async function () {
+    const waits = async () => (await vault.queryFilter(vault.filters.ScheduleWaiting())).length;
+    await relay(await vault.connect(vendor).fileInvoice(usd(10), "INV-a"));
+    await relay(await vault.connect(vendor).fileInvoice(usd(10), "INV-b")); // 20 of the 25 cap is spent
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    await relay(await vault.addSchedule(vendor.address, usd(10), 86400, now + 60, "Daily clean"));
+    await network.provider.send("evm_increaseTime", [120]);
+    await network.provider.send("evm_mine");
+    await runDue();
+    expect(await waits()).to.equal(1);
+    expect(await vault.scheduleWait(0)).to.equal(3n); // OverDailyCap
+    const midnight = BigInt((Math.floor((await ethers.provider.getBlock("latest")).timestamp / 86400) + 1) * 86400);
+    expect(await reactive.nextDue(vault.target)).to.equal(midnight); // it wakes at the next UTC day, not before
+    for (let i = 0; i < 2; i++) {
+      await network.provider.send("evm_increaseTime", [130]);
+      await network.provider.send("evm_mine");
+      await runDue();
+    }
+    expect(await waits()).to.equal(1);
+
+    const before = await usdc.balanceOf(vendor.address);
+    await network.provider.send("evm_setNextBlockTimestamp", [Number(midnight) + 5]);
+    await network.provider.send("evm_mine");
+    await runDue();
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(10));
+    expect(await vault.scheduleWait(0)).to.equal(0n);
+  });
 });

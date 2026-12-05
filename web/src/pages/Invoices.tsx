@@ -96,7 +96,7 @@ export default function Invoices() {
               <div className="sign-bar">
                 <div>
                   <p>Signs vault.release({String(current.id)})</p>
-                  <p className="mono">from the owner's wallet: your say-so skips the line and the approved list</p>
+                  <p className="mono">from the owner's wallet: your say-so skips the line, the approved list, the daily cap and the reserve</p>
                 </div>
                 <div className="head-actions">
                   <button className="btn danger" disabled={busy || !isOwner} onClick={() => void sign(`Reject invoice #${current.id}`, { fn: "reject", args: [current.id] })}>Reject</button>
@@ -143,7 +143,7 @@ function PayLater({ invoice, reserve }: { invoice: InvoiceView; reserve: bigint 
       <p className="muted small">
         {mode === "asap"
           ? `Reactive pays ${money(invoice.amount)} as soon as the vault holds that plus the ${money(reserve)} reserve, and a deposit alone triggers it.`
-          : "On that date Reactive's clock pays it, if the vault can cover it and keep the reserve."} Your say-so skips the line and the approved list; the daily cap still applies.
+          : "On that date Reactive's clock pays it, if the vault can cover it and keep the reserve."} Your say-so skips the line and the approved list; the daily cap and the reserve still apply.
       </p>
       <button className="btn ghost" disabled={busy || !isOwner || (mode === "date" && at <= BigInt(Math.floor(Date.now() / 1000)))} onClick={() => void sign(mode === "asap" ? "Schedule the payment" : "Schedule for a date", { fn: "authorize", args: [invoice.id, at] })}>
         {busy ? "Signing…" : "Schedule it"}

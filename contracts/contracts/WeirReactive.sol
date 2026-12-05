@@ -8,8 +8,8 @@ import {AbstractReactive} from "./reactive-lib/base/AbstractReactive.sol";
 /// @notice Lives on Reactive Network and does Weir's work with no server:
 ///  - VaultCreated on the factory: start watching the new vault and its cash.
 ///  - InvoiceQueued on a vault: call the vault back to pay it.
-///  - ShortBy on a vault: remember it is short; when the token's Transfer
-///    into that vault arrives, call back to retry.
+///  - ShortBy on a vault: remember it is short; each time the token's Transfer
+///    into that vault arrives, call back to retry, until the vault says ShortCleared.
 ///  - NextDue on a vault: remember when it next needs the clock (a recurring bill, a
 ///    scheduled date, a bill the daily cap held back). Reactive's Cron tick is
 ///    subscribed only while some vault has something due, because every tick is billed
@@ -21,6 +21,7 @@ contract WeirReactive is AbstractReactive {
     uint256 internal constant VAULT_CREATED = uint256(keccak256("VaultCreated(address,address,string)"));
     uint256 internal constant INVOICE_QUEUED = uint256(keccak256("InvoiceQueued(uint256,address,uint256)"));
     uint256 internal constant SHORT_BY = uint256(keccak256("ShortBy(uint256,uint256)"));
+    uint256 internal constant SHORT_CLEARED = uint256(keccak256("ShortCleared()"));
     uint256 internal constant NEXT_DUE = uint256(keccak256("NextDue(uint64)"));
     uint256 internal constant TRANSFER = uint256(keccak256("Transfer(address,address,uint256)"));
 
@@ -112,8 +113,9 @@ contract WeirReactive is AbstractReactive {
         address src = log_.contractAddress;
         if (t0 == TRANSFER && src == token) {
             address to = address(uint160(log_.topic2));
+            // The flag stays set until the vault says nothing is short (ShortCleared), so a retry callback that
+            // fails or only half clears the debt is tried again on the next deposit.
             if (watching[to] && short[to]) {
-                short[to] = false;
                 _callback(to, abi.encodeWithSignature("retryShort(address)", address(0)));
                 emit RetryRequested(to);
             }
@@ -127,6 +129,8 @@ contract WeirReactive is AbstractReactive {
             emit PayRequested(src, id);
         } else if (t0 == SHORT_BY) {
             short[src] = true;
+        } else if (t0 == SHORT_CLEARED) {
+            short[src] = false;
         } else if (t0 == NEXT_DUE) {
             uint64 at = abi.decode(log_.data, (uint64));
             uint64 was = nextDue[src];
@@ -147,6 +151,7 @@ contract WeirReactive is AbstractReactive {
         vaults.push(vault);
         SYSTEM.subscribe(destChainId, vault, INVOICE_QUEUED, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
         SYSTEM.subscribe(destChainId, vault, SHORT_BY, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
+        SYSTEM.subscribe(destChainId, vault, SHORT_CLEARED, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
         SYSTEM.subscribe(destChainId, vault, NEXT_DUE, REACTIVE_IGNORE, REACTIVE_IGNORE, REACTIVE_IGNORE);
         SYSTEM.subscribe(destChainId, token, TRANSFER, REACTIVE_IGNORE, uint256(uint160(vault)), REACTIVE_IGNORE);
         emit Watching(vault);

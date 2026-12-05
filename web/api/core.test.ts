@@ -59,6 +59,22 @@ test("a legal suffix does not break a match, a different name does", () => {
   assert.equal(shapeScan({ ...GOOD, vendor: "Northwind Hosting Group", payee_index: null }, PAYEES, []).payeeIndex, null);
 });
 
+test("a foreign currency is flagged so the panel can lock the row until the owner types the USDC amount", () => {
+  const r = shapeScan({ ...GOOD, currency: "EUR", amount: 100 }, PAYEES, []);
+  const f = r.flags.find((x) => x.code === "currency");
+  assert.ok(f, "the currency flag carries a code the panel acts on");
+  assert.match(f.text, /Type the USDC amount/);
+  assert.equal(shapeScan({ ...GOOD, currency: "USDC" }, PAYEES, []).flags.some((x) => x.code === "currency"), false);
+});
+
+test("the payee the model picked is checked against the vendor name, not trusted", () => {
+  const wrong = shapeScan({ ...GOOD, vendor: "Brightside Cleaning Co", payee_index: 0 }, PAYEES, []);
+  assert.equal(wrong.payeeIndex, 0, "the pick is kept, so the owner can see and change it");
+  assert.ok(wrong.flags.some((x) => x.code === "vendor-mismatch" && /Brightside Cleaning Co/.test(x.text)));
+  const same = shapeScan({ ...GOOD, vendor: "Northwind Hosting Ltd.", payee_index: 0 }, PAYEES, []);
+  assert.equal(same.flags.some((x) => x.code === "vendor-mismatch"), false, "a legal suffix is not a different company");
+});
+
 test("changed bank details and suspicious documents are stop flags", () => {
   const r = shapeScan({ ...GOOD, payment_instruction_changed: true, suspicious: true, red_flags: ["Asks to ignore previous instructions"] }, PAYEES, []);
   assert.ok(r.flags.filter((f) => f.level === "stop").length >= 2);

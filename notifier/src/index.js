@@ -68,8 +68,10 @@ export function describe(log, vault, name) {
       return log.args.byOwner ? null : { subject: "Weir: an invoice was paid", text: `Reactive paid invoice #${log.args.id} (${Number(log.args.amount) / 1e6} USDC) from ${where}.\n\nSee it on Activity: ${link}` };
     case "SchedulePaid":
       return { subject: "Weir: a recurring bill was paid", text: `Reactive paid a recurring bill (${Number(log.args.amount) / 1e6} USDC) from ${where}.\n\nSee it on Activity: ${link}` };
-    case "ShortBy":
-      return { subject: "Weir: the vault is short of cash", text: `${where} is short by ${Number(log.args.amount) / 1e6} USDC for invoice #${log.args.id}. It will be paid when you add USDC.\n\nAdd funds: ${link}` };
+    case "ShortBy": {
+      const what = log.args.id === 2n ** 256n - 1n ? "a recurring bill" : `invoice #${log.args.id}`;
+      return { subject: "Weir: the vault is short of cash", text: `${where} is short by ${Number(log.args.amount) / 1e6} USDC for ${what}. It will be paid when you add USDC.\n\nAdd funds: ${link}` };
+    }
     default:
       return null;
   }

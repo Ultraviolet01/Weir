@@ -118,7 +118,9 @@ export function describe(e: VaultEvent, d: Pick<VaultData, "payees" | "invoices"
     case "InvoiceQueued": return `Invoice #${a.id} cleared the checks: sent to Reactive`;
     case "InvoicePaid": return a.byOwner ? `You paid ${who(a.payee)} ${money(a.amount as bigint)}` : `Reactive paid ${who(a.payee)} ${money(a.amount as bigint)}`;
     case "InvoiceWaiting": return `Invoice #${a.id} waits for you: ${REASON_TEXT[REASONS[Number(a.reason)]] || "check it"}`;
-    case "ShortBy": return `Invoice #${a.id} is short by ${money(a.amount as bigint)}: Reactive pays it on the next top-up`;
+    case "ShortBy": return (a.id as bigint) === 2n ** 256n - 1n
+      ? `A recurring bill is short by ${money(a.amount as bigint)}: Reactive pays it on the next top-up`
+      : `Invoice #${a.id} is short by ${money(a.amount as bigint)}: Reactive pays it on the next top-up`;
     case "InvoiceScheduled": return a.byOwner ? `You scheduled invoice #${a.id}: ${Number(a.reason) === 6 ? `Reactive pays it on ${new Date(Number(a.payAfter) * 1000).toLocaleString("en-GB")}` : "Reactive pays it as soon as the vault can cover it"}` : `Invoice #${a.id} hit today's cap: Reactive pays it after midnight UTC`;
     case "ReserveSet": return `Reserve set to ${money(a.reserve as bigint)}`;
     case "InvoiceRejected": { const v = inv(a.id); return `You rejected invoice #${a.id}${v ? ` from ${payeeLabel(v)}` : ""}`; }
