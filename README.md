@@ -27,6 +27,7 @@ Built for the Reactive Omni Buildathon, track **Set It and Forget It**.
 - **Recurring bills** and **scheduled bills** are paid on Reactive's clock. The clock runs only while something is due.
 - **Short of cash:** the next deposit makes Reactive pay the waiting bills.
 - **Scan invoices:** the owner drops PDFs or photos in. Claude reads them and flags anything odd. It only advises; the vault's rules decide.
+- **Several companies, one wallet.** Each company is its own vault with its own USDC, vendors and rules, and Reactive watches every one. A wallet can own up to 20.
 - **Email notices** from a small notifier service when a vendor asks for approval, a bill waits, is paid, or the vault runs short.
 
 ## Weir at work
