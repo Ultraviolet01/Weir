@@ -2,25 +2,27 @@
 
 One continuous, recorded run of the deployed contracts, driven through the real site ([`tools/demo/demo.cjs`](../tools/demo/demo.cjs); video: [YouTube](https://youtu.be/gHsOfeOkCYw), 2 min 50 s). Every step was asserted on chain: 26 of 26 checks passed. Nothing here is mocked: the founder, two vendors and a stranger are separate wallets, and the payer is the reactive contract on Reactive Lasna. The scan chapter calls the real Anthropic API (Claude Haiku 5.5) on the sample files in [`docs/sample-invoices`](sample-invoices).
 
+This run is on the current deployment (5 December 2026). The video shows the same script on the previous deployment (reactive `0x02D3FA98…5cE37E`, factory `0xE0bcd65A…fa14C4`), before the fixes in the latest contracts. The run passed 26 of 26 checks. Its transaction hashes below were read back from Unichain Sepolia and Reactive Lasna after the run: the vault's logs, the callbacks sent through the callback proxy, and the reactive contract's events for this vault.
+
 | What | Where | Address |
 |---|---|---|
-| WeirReactive | Reactive Lasna (5318007) | [`0x02D3FA989cA91819D91B9F4bA6eb6d71c75cE37E`](https://lasna.reactscan.net/address/0x02D3FA989cA91819D91B9F4bA6eb6d71c75cE37E) |
-| WeirFactory | Unichain Sepolia (1301) | [`0xE0bcd65A94F5399c657DC5e8A9C2415BB9fa14C4`](https://sepolia.uniscan.xyz/address/0xE0bcd65A94F5399c657DC5e8A9C2415BB9fa14C4) |
-| The company's vault in this run | Unichain Sepolia | [`0x62BAF1749da47827315fB4F195D479e68Cb91846`](https://sepolia.uniscan.xyz/address/0x62BAF1749da47827315fB4F195D479e68Cb91846) |
+| WeirReactive | Reactive Lasna (5318007) | [`0x925E718EA3faB96a4181FD650a08a150D20316Df`](https://lasna.reactscan.net/address/0x925E718EA3faB96a4181FD650a08a150D20316Df) |
+| WeirFactory | Unichain Sepolia (1301) | [`0x2d1aFcf2F63B640b157Fe98AE84E6148a293D2DB`](https://sepolia.uniscan.xyz/address/0x2d1aFcf2F63B640b157Fe98AE84E6148a293D2DB) |
+| The company's vault in this run | Unichain Sepolia | [`0x291dE4cC0e1b533B3180605c45a90969Cbb40f49`](https://sepolia.uniscan.xyz/address/0x291dE4cC0e1b533B3180605c45a90969Cbb40f49) |
 | Callback proxy (Reactive's) | Unichain Sepolia | `0x775c9B990ADe401060B78D0e98684eEf8d2466C1` |
 
-Deployment: reactive contract [`0xf1c99add…c04f31`](https://lasna.reactscan.net/tx/0xf1c99add0231f307834fb02617da45460be969ebd277eb8453423fcb44c04f31), `watchFactory` [`0x8b5fb1e8…e7995a`](https://lasna.reactscan.net/tx/0x8b5fb1e883c58aaf94fc29fa195d38128b420f9da912cbffa25ea86860e7995a). The factory was deployed in block 69250289.
+Deployment: reactive contract [`0x63fa469f…7f273e`](https://lasna.reactscan.net/tx/0x63fa469fd0ccb01712bb3e4880acf47f8c80bf124d96d84d36416a97667f273e), `watchFactory` [`0x287db10e…f1cbd1`](https://lasna.reactscan.net/tx/0x287db10eec4598197cd6bf5f61cff5a3148233ce0c221d0f7549c88309f1cbd1). The factory was deployed in block 69591037.
 
 ## The full loop: origin event, reaction on Lasna, callback on Unichain
 
 | # | Origin event on Unichain Sepolia | Reaction on Reactive Lasna | Callback on Unichain Sepolia |
 |---|---|---|---|
-| 1 | `createVault` [`0x55e5fb35…abf3d7`](https://sepolia.uniscan.xyz/tx/0x55e5fb351d4422d8afc83df58848656fb1d4a6e43105375fc53e47e2a3abf3d7): emits `VaultCreated` | `Watching` [`0xdc5a0c5a…124c5d`](https://lasna.reactscan.net/tx/0xdc5a0c5a62a602787a420043785cc69627ffc8a17f0beb4a0ad6f86dc2124c5d): `react()` subscribes to the new vault | (none needed) |
-| 2 | An approved vendor files 1 USDC: `fileInvoice` [`0xe608b28c…f5f0a2`](https://sepolia.uniscan.xyz/tx/0xe608b28c513df50c9f3b254583b0c43b9add35b44dc76e1bbd5ebabfbdf5f0a2): emits `InvoiceQueued` | `PayRequested` [`0x923c31c4…827bb0`](https://lasna.reactscan.net/tx/0x923c31c4f84d6bef4973a13bdbf446c804107b675b04be29b4a058fbe9827bb0) | `settle()` pays the vendor: [`0x26a23292…4cfe8d`](https://sepolia.uniscan.xyz/tx/0x26a23292e6ad4e04af01ec02f0527c20590e060ee87317c86da9d7d51e4cfe8d) (block 69264846, `InvoicePaid`) |
-| 3 | The founder files the two checked scanned invoices in one signature: `fileMany` [`0xd9494714…7d2e9b`](https://sepolia.uniscan.xyz/tx/0xd9494714ede67edeb5595d9644e8a96716e5c84d06888d168f9e3346177d2e9b): emits two `InvoiceQueued` | `PayRequested` [`0x8858f434…1d3d4f`](https://lasna.reactscan.net/tx/0x8858f434b6d4361ab84211b3ca1267e215f4ad6ff7bc84dc80272d30b71d3d4f) | `settle()` pays the first scanned invoice: [`0x7a240248…da809c`](https://sepolia.uniscan.xyz/tx/0x7a240248d7cfcf15fb548122092b569147eec8eed5889179d432e1617cda809c) (block 69264908, `InvoicePaid`) |
-| 4 | The same `fileMany` transaction: its second `InvoiceQueued` | `PayRequested` [`0x82733a3f…da0e84`](https://lasna.reactscan.net/tx/0x82733a3f42bc5f6c62f62c0ba445ccdd8b7ec3b8752c83fbb736fcbee8da0e84) | `settle()` pays the second scanned invoice: [`0xa91bb3db…84fa21`](https://sepolia.uniscan.xyz/tx/0xa91bb3db080a92fc991a6af1d53c5438ae1fe9f2320f9f380a156e41ef84fa21) (block 69264908, `InvoicePaid`) |
-| 5 | The founder deposits 8 USDC: `transfer` [`0xd5c12232…69a700`](https://sepolia.uniscan.xyz/tx/0xd5c12232a89df8665f0d2537e18ff25d04f2145a311ada93f6b1e5f67e69a700): a `Transfer` into the vault | `RetryRequested` [`0x23d4614b…368831`](https://lasna.reactscan.net/tx/0x23d4614b35b37ded514bb98ac23f47b2c91b9dfe0a2a1808bb62b667cf368831) | `retryShort()` pays the bill that was short of cash plus reserve: [`0x5071a3b1…0ed644`](https://sepolia.uniscan.xyz/tx/0x5071a3b1d98e085d698e953986173ca92bc4cca8b7d794c32bf026bfe30ed644) (block 69265003, `InvoicePaid`) |
-| 6 | The founder schedules a bill for a date [`0xdef49581…6cc4b2`](https://sepolia.uniscan.xyz/tx/0xdef49581b202da509a839875a5eac5d1af0e27c306dc7c1de484c5f4086cc4b2) and adds a recurring bill [`0xa3ffbcb2…8051fa`](https://sepolia.uniscan.xyz/tx/0xa3ffbcb2c5ffb7e5fc9d0ddfc5892ca31417e38af756ff4ad78bc1fb6d8051fa): both emit `NextDue`, and Reactive subscribes its clock | `DueRequested` [`0xd198f2be…abd0b7`](https://lasna.reactscan.net/tx/0xd198f2be9d2bd9dcae034aa2ed1005ee06e14a534503a99532f1d5340aabd0b7) | `runDue()` pays the scheduled invoice and the recurring bill in one callback: [`0x725f14e6…45b159`](https://sepolia.uniscan.xyz/tx/0x725f14e67ada93237dea1bbf3e70d01e42d564c7d15fc5c7609b21f44f45b159) (block 69265182, `SchedulePaid`, `InvoicePaid`, `NextDue`) |
+| 1 | `createVault` [`0x8dbe235d…1864c6`](https://sepolia.uniscan.xyz/tx/0x8dbe235d0b0b105670cc9bf152a665d6710d70cee32432aeb89057d0e61864c6): emits `VaultCreated` | `Watching` [`0xeba01de7…e9bcd2`](https://lasna.reactscan.net/tx/0xeba01de73992f418d8935156e5956daceb2d0be6e68ab7ba9cd8a13053e9bcd2): `react()` subscribes to the new vault | (none needed) |
+| 2 | An approved vendor files 1 USDC: `fileInvoice` [`0xb12b2831…9187e8`](https://sepolia.uniscan.xyz/tx/0xb12b2831aabe68bc3d7059f5a872909f383e7e018b4bc958b46049d5be9187e8): emits `InvoiceQueued` | `PayRequested` [`0xe885d358…958214`](https://lasna.reactscan.net/tx/0xe885d358efc1dabc3440fe276863818d3bce744a65386778ad3fb3f373958214) | `settle()` pays the vendor: [`0xcac943e3…7fb636`](https://sepolia.uniscan.xyz/tx/0xcac943e3ddb1b175af05dae6cf8924d9131e87929157230ee74b841e687fb636) (block 69592639, `InvoicePaid`) |
+| 3 | The founder files the two checked scanned invoices in one signature: `fileMany` [`0x4ba338cb…eec8ea`](https://sepolia.uniscan.xyz/tx/0x4ba338cb52ab2ab50bbc0c5c28fe3caea77b0002a5f77da1b6aed8b16feec8ea): emits two `InvoiceQueued` | `PayRequested` [`0xe02127ad…0a0a58`](https://lasna.reactscan.net/tx/0xe02127ad4cb79e71c5b68f940d9942968127790d040854f4acc6f7172e0a0a58) | `settle()` pays the first scanned invoice: [`0xcee8e65f…67e5d4`](https://sepolia.uniscan.xyz/tx/0xcee8e65ff98e3f1a06b5c9111a864fe0b8df0d2c6da75a4f68fd610d1567e5d4) (block 69592701, `InvoicePaid`) |
+| 4 | The same `fileMany` transaction: its second `InvoiceQueued` | `PayRequested` [`0xd47d33bf…6ac02a`](https://lasna.reactscan.net/tx/0xd47d33bfad69ce25d9add11229fd466236c83f968972e3ad42ea5975546ac02a) | `settle()` pays the second scanned invoice: [`0xd9ac8415…7aeab5`](https://sepolia.uniscan.xyz/tx/0xd9ac8415728d8e890bf60f1494d6b7d0df5f868c6edbf3f39a8dd4e0607aeab5) (block 69592702, `InvoicePaid`) |
+| 5 | The founder deposits 8 USDC: `transfer` [`0x2d3faf64…976edd`](https://sepolia.uniscan.xyz/tx/0x2d3faf64d444286ec7eb7a252462cd050f02da722a97562e7e1d2daf6d976edd): a `Transfer` into the vault | `RetryRequested` [`0x9672407a…cf840a`](https://lasna.reactscan.net/tx/0x9672407af11108fa78abce3caab83c204a92db5e75138e50c7989f3c60cf840a) | `retryShort()` pays the bill that was short of cash plus reserve: [`0x2bc487a1…0be397`](https://sepolia.uniscan.xyz/tx/0x2bc487a1fe96f180f57595bfd4a4db930cd5b8c150c7b677e0c9cf80370be397) (block 69592799, `InvoicePaid`, `ShortCleared`, `NextDue`) |
+| 6 | The founder schedules a bill for a date [`0x3a9d9d58…4cabca`](https://sepolia.uniscan.xyz/tx/0x3a9d9d58ff73208660745eaa2319a8ffcf08e3c8674291032508f8ddda4cabca) and adds a recurring bill [`0xc07864a2…76b789`](https://sepolia.uniscan.xyz/tx/0xc07864a25f0a54bece177a939616ed70ac489cf2cf52b8a919465e302d76b789): both emit `NextDue`, and Reactive subscribes its clock | `DueRequested` [`0x90e5be19…7e4734`](https://lasna.reactscan.net/tx/0x90e5be19ee507c166ed9e9ba1457e31f92cfb29ef79f9a4b2fecff60287e4734) | `runDue()` pays the scheduled invoice and the recurring bill in one callback: [`0x408ab1df…47e04c`](https://sepolia.uniscan.xyz/tx/0x408ab1dfa5462aaea784d129e52d0351ae108e71929db028ac43b3cb6b47e04c) (block 69593033, `SchedulePaid`, `InvoicePaid`, `NextDue`) |
 
 Each callback is sent by Reactive's signer, through its callback proxy, from the reactive contract's `react()` on Lasna. No bot, server or key of ours sent any of them.
 
@@ -28,25 +30,25 @@ Each callback is sent by Reactive's signer, through its callback proxy, from the
 
 | Step | Signer | Transaction |
 |---|---|---|
-| Create the company (vault) | Founder | [`0x55e5fb35…abf3d7`](https://sepolia.uniscan.xyz/tx/0x55e5fb351d4422d8afc83df58848656fb1d4a6e43105375fc53e47e2a3abf3d7) |
-| Approve a vendor | Founder | [`0x69c5d08c…4f892d`](https://sepolia.uniscan.xyz/tx/0x69c5d08c86cbe66518d057cfc27e9b9df42446b9e4f863d3c86516b7694f892d) |
-| Set the reserve | Founder | [`0x2d33dd35…f9e329`](https://sepolia.uniscan.xyz/tx/0x2d33dd359b56cbfc969531a87a0b1eb9b7119658fdd32608feecb097d1f9e329) |
-| Deposit USDC | Founder | [`0x074e63e3…265f74`](https://sepolia.uniscan.xyz/tx/0x074e63e3ed2a5222a8d68a3fe1942018536b3b1671780614d594c50b21265f74) |
-| An unapproved wallet asks to be approved | Vendor 2 (Greenleaf) | [`0xa236ea1a…956941`](https://sepolia.uniscan.xyz/tx/0xa236ea1a85119ee66c6853c1b153dfb2d3b9a6427c17d2c00a23f06d0b956941) |
-| Approve a vendor | Founder | [`0x42a9932c…0e21bf`](https://sepolia.uniscan.xyz/tx/0x42a9932c71fce579c05186f7ae67db55c74c025f2d10f878f44683c5b20e21bf) |
-| File an invoice | Vendor 1 (Northwind) | [`0xe608b28c…f5f0a2`](https://sepolia.uniscan.xyz/tx/0xe608b28c513df50c9f3b254583b0c43b9add35b44dc76e1bbd5ebabfbdf5f0a2) |
-| File the checked scanned invoices (one signature) | Founder | [`0xd9494714…7d2e9b`](https://sepolia.uniscan.xyz/tx/0xd9494714ede67edeb5595d9644e8a96716e5c84d06888d168f9e3346177d2e9b) |
-| File an invoice | Vendor 2 (Greenleaf) | [`0x2abd5126…22e8e5`](https://sepolia.uniscan.xyz/tx/0x2abd512610d40f3c408ba7387826c5bc7c933246dcc38ec65b103f523422e8e5) |
-| Schedule a waiting bill | Founder | [`0x5582f699…63817a`](https://sepolia.uniscan.xyz/tx/0x5582f699a4e7a15b02203eb143f2f711f048351c9f3827ea204fe929c763817a) |
-| Deposit USDC | Founder | [`0xd5c12232…69a700`](https://sepolia.uniscan.xyz/tx/0xd5c12232a89df8665f0d2537e18ff25d04f2145a311ada93f6b1e5f67e69a700) |
-| File an invoice | Vendor 2 (Greenleaf) | [`0xd92f0681…033cb8`](https://sepolia.uniscan.xyz/tx/0xd92f068112a022b8f8d0a42b836465b22b8411aa47a4e153a815ed2b83033cb8) |
-| Schedule a waiting bill | Founder | [`0xdef49581…6cc4b2`](https://sepolia.uniscan.xyz/tx/0xdef49581b202da509a839875a5eac5d1af0e27c306dc7c1de484c5f4086cc4b2) |
-| Add a recurring bill | Founder | [`0xa3ffbcb2…8051fa`](https://sepolia.uniscan.xyz/tx/0xa3ffbcb2c5ffb7e5fc9d0ddfc5892ca31417e38af756ff4ad78bc1fb6d8051fa) |
-| Stop the recurring bill | Founder | [`0xe5fb2d2e…caf4c6`](https://sepolia.uniscan.xyz/tx/0xe5fb2d2eef916fe9ec771b480d9319a959b8dd09b1cd913cd7c88fefa9caf4c6) |
+| Create the company (vault) | Founder | [`0x8dbe235d…1864c6`](https://sepolia.uniscan.xyz/tx/0x8dbe235d0b0b105670cc9bf152a665d6710d70cee32432aeb89057d0e61864c6) |
+| Approve a vendor | Founder | [`0xcb523a0e…c8965d`](https://sepolia.uniscan.xyz/tx/0xcb523a0e7e2dd065dd7e9f3e9f720256da451afa11741851dd4e1b6990c8965d) |
+| Set the reserve | Founder | [`0xec72a2cc…287fbe`](https://sepolia.uniscan.xyz/tx/0xec72a2cc97b3f281a312ccd5820ef5c1207ffccc11329a2a123b8935ee287fbe) |
+| Deposit USDC | Founder | [`0xc19a49b5…1f9ec7`](https://sepolia.uniscan.xyz/tx/0xc19a49b57fe18f75f519b9c042781ec7b3090b9fc8c35302cce4e5c1701f9ec7) |
+| An unapproved wallet asks to be approved | Vendor 2 (Greenleaf) | [`0xc8f583f1…703668`](https://sepolia.uniscan.xyz/tx/0xc8f583f1582e06eb06fd859d2dafae8ec50f6b68c6b6efea43f6979c36703668) |
+| Approve a vendor | Founder | [`0x7f2def16…e7986e`](https://sepolia.uniscan.xyz/tx/0x7f2def16d12adad82b88afd814d0fb97d9b0ba96dd7ca0334e36a945cfe7986e) |
+| File an invoice | Vendor 1 (Northwind) | [`0xb12b2831…9187e8`](https://sepolia.uniscan.xyz/tx/0xb12b2831aabe68bc3d7059f5a872909f383e7e018b4bc958b46049d5be9187e8) |
+| File the checked scanned invoices (one signature) | Founder | [`0x4ba338cb…eec8ea`](https://sepolia.uniscan.xyz/tx/0x4ba338cb52ab2ab50bbc0c5c28fe3caea77b0002a5f77da1b6aed8b16feec8ea) |
+| File an invoice | Vendor 2 (Greenleaf) | [`0xd95b6b34…959425`](https://sepolia.uniscan.xyz/tx/0xd95b6b34206b46bb9f7dd27d8aec888c514cb5aba408dbfd18faced065959425) |
+| Schedule a waiting bill | Founder | [`0x5e5eb8bd…bb551f`](https://sepolia.uniscan.xyz/tx/0x5e5eb8bd1180fb4b1eaf97d53c52ce5716d17a4ab873662fef8f75afa1bb551f) |
+| Deposit USDC | Founder | [`0x2d3faf64…976edd`](https://sepolia.uniscan.xyz/tx/0x2d3faf64d444286ec7eb7a252462cd050f02da722a97562e7e1d2daf6d976edd) |
+| File an invoice | Vendor 2 (Greenleaf) | [`0xced94a39…fa9f2d`](https://sepolia.uniscan.xyz/tx/0xced94a39b95d6bfc2adf6b8a78aa1c0bbf8726fa6d7f2d9734e8badc51fa9f2d) |
+| Schedule a waiting bill | Founder | [`0x3a9d9d58…4cabca`](https://sepolia.uniscan.xyz/tx/0x3a9d9d58ff73208660745eaa2319a8ffcf08e3c8674291032508f8ddda4cabca) |
+| Add a recurring bill | Founder | [`0xc07864a2…76b789`](https://sepolia.uniscan.xyz/tx/0xc07864a25f0a54bece177a939616ed70ac489cf2cf52b8a919465e302d76b789) |
+| Stop the recurring bill | Founder | [`0x78125e6c…831f9d`](https://sepolia.uniscan.xyz/tx/0x78125e6c62674802a65adef0d8003bcbd8535d5ee8057db31c1d953c78831f9d) |
 
 ## What the run checked
 
-- PASS: company created on chain (0x62BAF1749da47827315fB4F195D479e68Cb91846)
+- PASS: company created on chain (0x291dE4cC0e1b533B3180605c45a90969Cbb40f49)
 - PASS: Reactive on Lasna is watching the new vault
 - PASS: approve Northwind
 - PASS: reserve set
@@ -54,14 +56,14 @@ Each callback is sent by Reactive's signer, through its callback proxy, from the
 - PASS: an unapproved wallet cannot file (the vault refuses) (NotApprovedPayee)
 - PASS: Greenleaf's request is recorded
 - PASS: founder approves Greenleaf
-- PASS: Reactive paid the approved invoice (5.8s end to end)
-- PASS: the scan reads all five files and ticks only the safe, matched ones (brightside-photo.png:held greenleaf-gl-88.pdf:ticked northwind-inv-301-photo-copy.jpg:ticked northwind-inv-301.pdf:off northwind-inv-302-new-bank.pdf:held)
+- PASS: Reactive paid the approved invoice (2 s from the filing block to the payment block)
+- PASS: the scan reads all five files and ticks only the safe, matched ones
 - PASS: file the two checked invoices in one signature
 - PASS: Reactive paid both scanned invoices (no vendor signed anything)
 - PASS: an over-the-line invoice waits for the owner (Waiting)
 - PASS: Ask Weir writes a plain-English note on the waiting invoice
 - PASS: scheduled 'as soon as we can cover it'
-- PASS: it is Scheduled and short (4 + 3 reserve > what the vault holds) (Scheduled reason 4)
+- PASS: it is Scheduled and short (4 + 3 reserve > what the vault holds) (ShortBy 3.25 USDC)
 - PASS: deposit 8 more USDC (on-chain transfer into the vault)
 - PASS: the deposit itself triggered Reactive to pay the waiting bill
 - PASS: a second over-the-line invoice waits
@@ -73,13 +75,15 @@ Each callback is sent by Reactive's signer, through its callback proxy, from the
 - PASS: with nothing due, Reactive dropped its clock (no idle tick bills)
 - PASS: Excel treasury report downloads
 
-## Also covered by the contract tests (`cd contracts && npm test`, 23 tests)
+## Also covered by the contract tests (`cd contracts && npm test`, 27 tests)
 
 - A bill blocked only by the daily cap is paid after midnight UTC, and goes back to the owner if its payee was removed meanwhile (needs a UTC day boundary, so it is tested on a local chain).
 - A scheduled bill is held while payments are paused, and wakes after the unpause.
 - Reactive's clock is slow while the next bill is far away (about every 3 hours, then 17 minutes) and fast as it nears (about 2 minutes); with nothing due it is switched off.
 - Access requests: at most 10 pending, one per wallet, dismissed wallets cannot ask again.
 - Owner-filed invoices (`fileMany`) go only to approved payees, and the same invoice number from the same payee is refused twice.
+- A recurring bill that cannot be paid (short of cash, over the daily cap, paused, payee removed) does not make Reactive call the vault on every tick: it waits for a deposit, the next UTC day, an unpause or an approval.
+- Reactive keeps retrying a short vault on every deposit until the vault says `ShortCleared`, so a retry callback that never arrives is not lost.
 - Only Weir's reactive contract, through the callback proxy, can call the vault's callback functions.
 
 Known limit: rejecting a bill that was scheduled for a later date does not make the vault re-announce its next wake time, so Reactive's clock stays on until its next tick and then corrects itself.

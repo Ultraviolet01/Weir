@@ -1,5 +1,6 @@
 // Writes docs/EVIDENCE.md from the evidence.json that tools/demo/demo.cjs produced.
 // Usage: node tools/demo/evidence.cjs <demo output dir> <video length, e.g. "2 min 44 s">
+// evidence.json may carry a "note": a paragraph printed under the intro (for example, which run the video shows).
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -51,8 +52,8 @@ const txRows = ev.txs.map((t) => `| ${names[t.label] || t.label} | ${signers[t.w
 
 const md = `# Evidence: a live end-to-end run on testnet
 
-One continuous, recorded run of the deployed contracts, driven through the real site ([\`tools/demo/demo.cjs\`](../tools/demo/demo.cjs); video: [\`docs/weir-demo.mp4\`](weir-demo.mp4), ${length}). Every step was asserted on chain: ${pass} of ${ev.results.length} checks passed. Nothing here is mocked: the founder, two vendors and a stranger are separate wallets, and the payer is the reactive contract on Reactive Lasna. The scan chapter calls the real Anthropic API (Claude Haiku 5.5) on the sample files in [\`docs/sample-invoices\`](sample-invoices).
-
+One continuous, recorded run of the deployed contracts, driven through the real site ([\`tools/demo/demo.cjs\`](../tools/demo/demo.cjs); video: [YouTube](https://youtu.be/gHsOfeOkCYw), ${length}). Every step was asserted on chain: ${pass} of ${ev.results.length} checks passed. Nothing here is mocked: the founder, two vendors and a stranger are separate wallets, and the payer is the reactive contract on Reactive Lasna. The scan chapter calls the real Anthropic API (Claude Haiku 5.5) on the sample files in [\`docs/sample-invoices\`](sample-invoices).
+${ev.note ? `\n${ev.note}\n` : ""}
 | What | Where | Address |
 |---|---|---|
 | WeirReactive | Reactive Lasna (5318007) | ${addr(dep.reactive, RX)} |
@@ -80,13 +81,15 @@ ${txRows.join("\n")}
 
 ${ev.results.map((r) => `- ${r.pass ? "PASS" : "FAIL"}: ${r.name}${r.extra ? ` (${r.extra})` : ""}`).join("\n")}
 
-## Also covered by the contract tests (\`cd contracts && npm test\`, 23 tests)
+## Also covered by the contract tests (\`cd contracts && npm test\`, 27 tests)
 
 - A bill blocked only by the daily cap is paid after midnight UTC, and goes back to the owner if its payee was removed meanwhile (needs a UTC day boundary, so it is tested on a local chain).
 - A scheduled bill is held while payments are paused, and wakes after the unpause.
 - Reactive's clock is slow while the next bill is far away (about every 3 hours, then 17 minutes) and fast as it nears (about 2 minutes); with nothing due it is switched off.
 - Access requests: at most 10 pending, one per wallet, dismissed wallets cannot ask again.
 - Owner-filed invoices (\`fileMany\`) go only to approved payees, and the same invoice number from the same payee is refused twice.
+- A recurring bill that cannot be paid (short of cash, over the daily cap, paused, payee removed) does not make Reactive call the vault on every tick: it waits for a deposit, the next UTC day, an unpause or an approval.
+- Reactive keeps retrying a short vault on every deposit until the vault says \`ShortCleared\`, so a retry callback that never arrives is not lost.
 - Only Weir's reactive contract, through the callback proxy, can call the vault's callback functions.
 
 Known limit: rejecting a bill that was scheduled for a later date does not make the vault re-announce its next wake time, so Reactive's clock stays on until its next tick and then corrects itself.

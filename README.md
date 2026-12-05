@@ -189,15 +189,15 @@ You need one key funded on two chains:
 ## The loop, on chain
 
 1. Run `DEPLOYER_PRIVATE_KEY=0x… VENDOR_PRIVATE_KEY=0x… node contracts/scripts/loop-demo.cjs`. See `fileInvoice … status Queued`, then `callback tx …` about 2 seconds later.
-2. Open [`docs/EVIDENCE.md`](docs/EVIDENCE.md): one recorded run through the real site, with every transaction linked, from the origin event on Unichain Sepolia, through the reaction on Reactive Lasna, to the callback on Unichain Sepolia. The core of it:
+2. Open [`docs/EVIDENCE.md`](docs/EVIDENCE.md): one recorded run through the real site on the current contracts (vault `0x291dE4cC0e1b533B3180605c45a90969Cbb40f49`), with every transaction linked, from the origin event on Unichain Sepolia, through the reaction on Reactive Lasna, to the callback on Unichain Sepolia. The core of it:
 
 | Origin event (Unichain Sepolia) | Reaction (Reactive Lasna) | Callback (Unichain Sepolia) |
 |---|---|---|
-| `createVault`: `0x55e5fb351d4422d8afc83df58848656fb1d4a6e43105375fc53e47e2a3abf3d7` | `Watching`: `0xdc5a0c5a62a602787a420043785cc69627ffc8a17f0beb4a0ad6f86dc2124c5d` | |
-| `fileInvoice` (`InvoiceQueued`): `0xe608b28c513df50c9f3b254583b0c43b9add35b44dc76e1bbd5ebabfbdf5f0a2` | `PayRequested`: `0x923c31c4f84d6bef4973a13bdbf446c804107b675b04be29b4a058fbe9827bb0` | `settle()`: `0x26a23292e6ad4e04af01ec02f0527c20590e060ee87317c86da9d7d51e4cfe8d` |
-| `fileMany` of two scanned invoices (`InvoiceQueued` x2): `0xd9494714ede67edeb5595d9644e8a96716e5c84d06888d168f9e3346177d2e9b` | `PayRequested`: `0x8858f434b6d4361ab84211b3ca1267e215f4ad6ff7bc84dc80272d30b71d3d4f` | `settle()`: `0x7a240248d7cfcf15fb548122092b569147eec8eed5889179d432e1617cda809c` |
-| USDC deposit (`Transfer`): `0xd5c12232a89df8665f0d2537e18ff25d04f2145a311ada93f6b1e5f67e69a700` | `RetryRequested`: `0x23d4614b35b37ded514bb98ac23f47b2c91b9dfe0a2a1808bb62b667cf368831` | `retryShort()`: `0x5071a3b1d98e085d698e953986173ca92bc4cca8b7d794c32bf026bfe30ed644` |
-| `authorize` / `addSchedule` (`NextDue`): `0xa3ffbcb2c5ffb7e5fc9d0ddfc5892ca31417e38af756ff4ad78bc1fb6d8051fa` | Cron tick, `DueRequested`: `0xd198f2be9d2bd9dcae034aa2ed1005ee06e14a534503a99532f1d5340aabd0b7` | `runDue()`: `0x725f14e67ada93237dea1bbf3e70d01e42d564c7d15fc5c7609b21f44f45b159` |
+| `createVault`: `0x8dbe235d0b0b105670cc9bf152a665d6710d70cee32432aeb89057d0e61864c6` | `Watching`: `0xeba01de73992f418d8935156e5956daceb2d0be6e68ab7ba9cd8a13053e9bcd2` | |
+| `fileInvoice` (`InvoiceQueued`): `0xb12b2831aabe68bc3d7059f5a872909f383e7e018b4bc958b46049d5be9187e8` | `PayRequested`: `0xe885d358efc1dabc3440fe276863818d3bce744a65386778ad3fb3f373958214` | `settle()`: `0xcac943e3ddb1b175af05dae6cf8924d9131e87929157230ee74b841e687fb636` |
+| `fileMany` of two scanned invoices (`InvoiceQueued` x2): `0x4ba338cb52ab2ab50bbc0c5c28fe3caea77b0002a5f77da1b6aed8b16feec8ea` | `PayRequested`: `0xe02127ad4cb79e71c5b68f940d9942968127790d040854f4acc6f7172e0a0a58` | `settle()`: `0xcee8e65ff98e3f1a06b5c9111a864fe0b8df0d2c6da75a4f68fd610d1567e5d4` |
+| USDC deposit (`Transfer`): `0x2d3faf64d444286ec7eb7a252462cd050f02da722a97562e7e1d2daf6d976edd` | `RetryRequested`: `0x9672407af11108fa78abce3caab83c204a92db5e75138e50c7989f3c60cf840a` | `retryShort()`: `0x2bc487a1fe96f180f57595bfd4a4db930cd5b8c150c7b677e0c9cf80370be397` |
+| `authorize` / `addSchedule` (`NextDue`): `0xc07864a25f0a54bece177a939616ed70ac489cf2cf52b8a919465e302d76b789` | Cron tick, `DueRequested`: `0x90e5be19ee507c166ed9e9ba1457e31f92cfb29ef79f9a4b2fecff60287e4734` | `runDue()`: `0x408ab1dfa5462aaea784d129e52d0351ae108e71929db028ac43b3cb6b47e04c` |
 
 3. Run the same recorded run yourself: `node tools/demo/demo.cjs <output dir>` (needs Playwright, the site on http://localhost:5174, and funded testnet keys in `.rehearsal/`; see the top of the script). It asserts 26 checks on chain and records the video. Then `node tools/demo/evidence.cjs <output dir> "2 min 50 s"` rewrites `docs/EVIDENCE.md` from what the run saw.
 
