@@ -1,3 +1,4 @@
+
 # Weir
 
 Weir pays a company's bills by itself. The owner approves vendors and sets a limit. A vendor files an invoice. A reactive contract on Reactive Lasna sees it about a second later and calls the vault back to pay it. Nobody signs.
@@ -8,6 +9,8 @@ Built for the Reactive Omni Buildathon, track **Set It and Forget It**.
 - Demo video (under 3 minutes): https://youtu.be/2slag6uFAhk
 - Full evidence, every transaction: [`docs/EVIDENCE.md`](docs/EVIDENCE.md)
 - A failure and its recovery, live: [`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md)
+
+https://github.com/user-attachments/assets/e2625d13-8afb-4557-9f62-cb4a766a352a
 
 ## The problem, and what we did about it
 
