@@ -1,6 +1,6 @@
 # Evidence: a live end-to-end run on testnet
 
-One continuous live run of the deployed contracts, driven by [`tools/demo/onchain-run.cjs`](../tools/demo/onchain-run.cjs) with separate wallets for the founder and two vendors (a third wallet, not approved, is refused). Every step was asserted on chain: 25 of 25 checks passed. Nothing here is mocked: the payer is the reactive contract on Reactive Lasna. The [demo video](https://youtu.be/2slag6uFAhk) (2 min 50 s) shows the same flow through the site, with the AI scan, on these contracts.
+One continuous live run of the deployed contracts, driven by [`tools/demo/onchain-run.cjs`](../tools/demo/onchain-run.cjs) with separate wallets for the founder and two vendors (a third wallet, not approved, is refused). Every step was asserted on chain: 25 of 25 checks passed. Nothing here is mocked: the payer is the reactive contract on Reactive Lasna. The [demo video](https://youtu.be/2slag6uFAhk) (2 min 50 s) shows the same flow through the site, with the AI scan.
 
 | What | Where | Address |
 |---|---|---|
