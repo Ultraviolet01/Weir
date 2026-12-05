@@ -106,6 +106,7 @@ vault.runDue()  ◀── callback when due ────────────
 | `contracts/contracts/WeirReactive.sol` | The reactive contract on Lasna: subscriptions, `react()`, callbacks, and a Cron tick it subscribes to only while a vault has something due. A `runDue()` request that gets no answer is asked again, up to 3 times |
 | `contracts/contracts/reactive-lib/` | Reactive's Omni base contracts (`AbstractReactive`, `AbstractCallback`), copied unchanged from `Reactive-Network/reactive-lib-omni` |
 | `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (39 tests) |
+| `tools/demo/latency.cjs` | Origin-to-callback time for the flows in `docs/EVIDENCE.md`, from block timestamps |
 | `tools/demo/failure-run.cjs` | A live failure and its recovery: the reactive contract is starved of lREACT, an invoice gets no reaction, then it is refunded and the invoice is sent again ([`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md)) |
 | `tools/demo/onchain-run.cjs`, `tools/demo/demo.cjs`, `tools/demo/evidence.cjs` | The live run without a browser, the recorded run through the site, and the script that writes the evidence from either |
 | `docs/EVIDENCE.md`, `docs/sample-treasury-report.xlsx` | Transaction evidence and a sample Excel report from that run |
@@ -227,6 +228,13 @@ You need one key funded on two chains:
 | Reactive transactions and callbacks visible on chain (Execution) | `react()` on Lasna and the callbacks from Reactive's signer on Unichain Sepolia, all linked in the evidence ([`docs/EVIDENCE.md`](docs/EVIDENCE.md)). A failure and its recovery, live: [`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md) |
 | Reactive contract does real work (Integration) | It creates the subscriptions per vault, pays invoices, retries on deposits, and runs the clock itself, switching it on, faster, slower and off |
 | Docs someone else can follow (Craft) | The site's own page at `#/docs`, and this README: "Check it", "Deploy it", "Use it", and the recorded-run script |
+
+## Omni: what the 1-second blocks change for Weir
+
+1. Run `node tools/demo/latency.cjs` (needs `cd web && npm ci`). See **origin → callback: 2 s** for each of the three flows in `docs/EVIDENCE.md` (an invoice filed by a vendor, an invoice filed by the owner, a deposit that retries a short bill), and a block time of about 1.1 s on Lasna and 1.0 s on Unichain Sepolia. Block timestamps are whole seconds, so read each figure as plus or minus 1 s. The failure test's recovery (`requeue`) measured the same, 2 s.
+2. What it means in use: a vendor files an invoice and the callback pays it about 2 seconds later, so "Paid" appears while the vendor is still on the invoice page. The buildathon page puts the earlier Reactive at about 7 s per block, so the reaction alone would have taken a block of that length.
+3. Where Weir depends on the block time: Reactive's Cron events are counted in Lasna blocks (every 100, 1,000 and 10,000 blocks). The clock tiers in this README (about 2 minutes, 17 minutes, 3 hours) are those counts at about 1 s a block; at 7 s a block the fast tick would be about 12 minutes apart, too slow for "pay on the date" to land in a window of minutes.
+4. Where it does not: the vault never counts blocks. Its due times, the daily cap and the 10-minute **Send again** wait all use `block.timestamp` (UTC), as the buildathon asks for chains with very short blocks. Weir does not need sub-second timing, and nothing in it relies on a finality guarantee beyond Reactive reacting to origin events as they arrive.
 
 ## Known limits
 
