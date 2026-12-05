@@ -106,6 +106,7 @@ vault.runDue()  ◀── callback when due ────────────
 | `contracts/contracts/WeirReactive.sol` | The reactive contract on Lasna: subscriptions, `react()`, callbacks, and a Cron tick it subscribes to only while a vault has something due. A `runDue()` request that gets no answer is asked again, up to 3 times |
 | `contracts/contracts/reactive-lib/` | Reactive's Omni base contracts (`AbstractReactive`, `AbstractCallback`), copied unchanged from `Reactive-Network/reactive-lib-omni` |
 | `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (39 tests) |
+| `tools/demo/failure-run.cjs` | A live failure and its recovery: the reactive contract is starved of lREACT, an invoice gets no reaction, then it is refunded and the invoice is sent again ([`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md)) |
 | `tools/demo/onchain-run.cjs`, `tools/demo/demo.cjs`, `tools/demo/evidence.cjs` | The live run without a browser, the recorded run through the site, and the script that writes the evidence from either |
 | `docs/EVIDENCE.md`, `docs/sample-treasury-report.xlsx` | Transaction evidence and a sample Excel report from that run |
 | `contracts/scripts/deploy.cjs` | Deploys to Lasna and Unichain Sepolia and wires them together |
@@ -210,7 +211,8 @@ You need one key funded on two chains:
 | `authorize` / `addSchedule` (`NextDue`): `0x9270b508f1fe8f5df5e56a26b095cfa48592b93b51091206a9d69b699cfd0cad` | Cron tick, `DueRequested`: `0x8adf1aa48bba045a85b36b4f72e1d4215fdc8a099006d9c16f47add36c86520c` | `runDue()`: `0x6b5dd52caf2d2122e60496d32f26597e4809fd684a3c173cc80b75d425835810` |
 
 3. Run the same flow yourself, with no browser: `DEPLOYER_PRIVATE_KEY=0x… node tools/demo/onchain-run.cjs <output dir>` (needs `cd web && npm ci`, and a funded key: about 0.005 Unichain Sepolia ETH and 16 test USDC; the two vendor wallets are created for you and send their USDC back). It asserts 25 checks on chain and takes about 6 minutes, most of it waiting for Reactive's clock. Then `node tools/demo/evidence.cjs <output dir> "2 min 50 s"` rewrites `docs/EVIDENCE.md` from what the run saw.
-4. The recorded run through the site (with the AI scan and the video): `node tools/demo/demo.cjs <output dir>` (needs Playwright, the site on http://localhost:5174, and funded testnet keys in `.rehearsal/`; see the top of the script). It asserts 26 checks.
+4. The failure and its recovery, live: [`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md) (12 of 12 checks). Run it yourself with `DEPLOYER_PRIVATE_KEY=0x… node tools/demo/failure-run.cjs <output dir> <vault>` (about 14 minutes; the key must own the vault and the reactive contract).
+5. The recorded run through the site (with the AI scan and the video): `node tools/demo/demo.cjs <output dir>` (needs Playwright, the site on http://localhost:5174, and funded testnet keys in `.rehearsal/`; see the top of the script). It asserts 26 checks.
 
 ## Submission checklist (Reactive Omni Buildathon)
 
