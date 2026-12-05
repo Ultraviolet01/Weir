@@ -5,7 +5,7 @@
 import glob, json, os, re, subprocess, sys
 run, narr, out = sys.argv[1:4]
 HERE = os.path.dirname(os.path.abspath(__file__))
-S1, SW, S2 = 3.1, 2.0, 3.0  # cut speeds: before the Reactive wait, the wait card, and after it
+S1, SW, S2 = 3.3, 2.2, 3.2  # cut speeds: before the Reactive wait, the wait card, and after it
 cues = json.load(open(os.path.join(run, "cues.json")))
 marks = json.load(open(os.path.join(run, "marks.json")))
 rec = glob.glob(os.path.join(run, "rec", "*.webm"))[0]
