@@ -24,15 +24,15 @@ const rows = [
 ];
 const origins = [
   `An approved vendor files 1 USDC: \`fileInvoice\` ${uni(by("fileInvoice", 0))}: emits \`InvoiceQueued\``,
-  `The founder files the two checked scanned invoices in one signature: \`fileMany\` ${uni(by("fileMany"))}: emits two \`InvoiceQueued\``,
+  `The founder files ${ev.mode === "onchain" ? "two invoices for approved payees" : "the two checked scanned invoices"} in one signature: \`fileMany\` ${uni(by("fileMany"))}: emits two \`InvoiceQueued\``,
   "",
   `The founder deposits 8 USDC: \`transfer\` ${uni(by("transfer", 1))}: a \`Transfer\` into the vault`,
   `The founder schedules a bill for a date ${uni(by("authorize", 1))} and adds a recurring bill ${uni(by("addSchedule"))}: both emit \`NextDue\`, and Reactive subscribes its clock`,
 ];
 const notes = [
   "`settle()` pays the vendor",
-  "`settle()` pays the first scanned invoice",
-  "`settle()` pays the second scanned invoice",
+  ev.mode === "onchain" ? "`settle()` pays the first invoice from the batch" : "`settle()` pays the first scanned invoice",
+  ev.mode === "onchain" ? "`settle()` pays the second invoice from the batch" : "`settle()` pays the second scanned invoice",
   "`retryShort()` pays the bill that was short of cash plus reserve",
   "`runDue()` pays the scheduled invoice and the recurring bill in one callback",
 ];
@@ -47,12 +47,17 @@ for (const r of requests) {
   loop.push([origin || "", `\`${kind}\` ${rx(r.tx)}`, cb ? `${label}: ${uni(cb[0])} (block ${cb[1].block}, ${cb[1].events.map((e) => `\`${e}\``).join(", ")})` : label]);
 }
 const signers = { F: "Founder", N: "Vendor 1 (Northwind)", G: "Vendor 2 (Greenleaf)" };
-const names = { createVault: "Create the company (vault)", setPayee: "Approve a vendor", setReserve: "Set the reserve", transfer: "Deposit USDC", requestAccess: "An unapproved wallet asks to be approved", fileInvoice: "File an invoice", fileMany: "File the checked scanned invoices (one signature)", authorize: "Schedule a waiting bill", addSchedule: "Add a recurring bill", call: "Stop the recurring bill" };
+const names = { createVault: "Create the company (vault)", setPayee: "Approve a vendor", setReserve: "Set the reserve", transfer: "Deposit USDC", requestAccess: "An unapproved wallet asks to be approved", fileInvoice: "File an invoice", fileMany: "File two invoices for approved payees (one signature)", authorize: "Schedule a waiting bill", addSchedule: "Add a recurring bill", call: "Stop the recurring bill" };
 const txRows = ev.txs.map((t) => `| ${names[t.label] || t.label} | ${signers[t.who]} | ${uni(t.hash)} |`);
+
+const onchain = ev.mode === "onchain";
+const intro = onchain
+  ? `One continuous live run of the deployed contracts, driven by [\`tools/demo/onchain-run.cjs\`](../tools/demo/onchain-run.cjs) with separate wallets for the founder and two vendors (a third wallet, not approved, is refused). Every step was asserted on chain: ${pass} of ${ev.results.length} checks passed. Nothing here is mocked: the payer is the reactive contract on Reactive Lasna. The [demo video](https://youtu.be/gHsOfeOkCYw) (${length}) shows the same flow through the site, with the AI scan, on the previous deployment.`
+  : `One continuous, recorded run of the deployed contracts, driven through the real site ([\`tools/demo/demo.cjs\`](../tools/demo/demo.cjs); video: [YouTube](https://youtu.be/gHsOfeOkCYw), ${length}). Every step was asserted on chain: ${pass} of ${ev.results.length} checks passed. Nothing here is mocked: the founder, two vendors and a stranger are separate wallets, and the payer is the reactive contract on Reactive Lasna. The scan chapter calls the real Anthropic API (Claude Haiku 5.5) on the sample files in [\`docs/sample-invoices\`](sample-invoices).`;
 
 const md = `# Evidence: a live end-to-end run on testnet
 
-One continuous, recorded run of the deployed contracts, driven through the real site ([\`tools/demo/demo.cjs\`](../tools/demo/demo.cjs); video: [YouTube](https://youtu.be/gHsOfeOkCYw), ${length}). Every step was asserted on chain: ${pass} of ${ev.results.length} checks passed. Nothing here is mocked: the founder, two vendors and a stranger are separate wallets, and the payer is the reactive contract on Reactive Lasna. The scan chapter calls the real Anthropic API (Claude Haiku 5.5) on the sample files in [\`docs/sample-invoices\`](sample-invoices).
+${intro}
 ${ev.note ? `\n${ev.note}\n` : ""}
 | What | Where | Address |
 |---|---|---|
@@ -81,7 +86,7 @@ ${txRows.join("\n")}
 
 ${ev.results.map((r) => `- ${r.pass ? "PASS" : "FAIL"}: ${r.name}${r.extra ? ` (${r.extra})` : ""}`).join("\n")}
 
-## Also covered by the contract tests (\`cd contracts && npm test\`, 27 tests)
+## Also covered by the contract tests (\`cd contracts && npm test\`, 36 tests)
 
 - A bill blocked only by the daily cap is paid after midnight UTC, and goes back to the owner if its payee was removed meanwhile (needs a UTC day boundary, so it is tested on a local chain).
 - A scheduled bill is held while payments are paused, and wakes after the unpause.
@@ -90,6 +95,9 @@ ${ev.results.map((r) => `- ${r.pass ? "PASS" : "FAIL"}: ${r.name}${r.extra ? ` (
 - Owner-filed invoices (\`fileMany\`) go only to approved payees, and the same invoice number from the same payee is refused twice.
 - A recurring bill that cannot be paid (short of cash, over the daily cap, paused, payee removed) does not make Reactive call the vault on every tick: it waits for a deposit, the next UTC day, an unpause or an approval.
 - Reactive keeps retrying a short vault on every deposit until the vault says \`ShortCleared\`, so a retry callback that never arrives is not lost.
+- A \`runDue()\` callback that gets no answer is asked for again after 5 minutes, up to 3 times; Reactive then stops until the vault announces a due time again. A callback that lands answers Reactive and ends the retrying.
+- A vault keeps at most 15 recurring bills, 15 scheduled bills and 20 bills waiting for cash; past that a bill waits for the owner. Every loop in a callback stops starting work when gas runs low and leaves a backlog, which makes the vault ask for another callback at once. A test with every list full and everything due at once pays all of it over several callbacks, none above 770,000 gas (what the vault gets of the 900,000 requested, after the proxy's own reserve).
+- A queued bill whose callback never landed can be sent to Reactive again (\`requeue\`) by its owner or payee, once every 10 minutes.
 - Only Weir's reactive contract, through the callback proxy, can call the vault's callback functions.
 
 Known limit: rejecting a bill that was scheduled for a later date does not make the vault re-announce its next wake time, so Reactive's clock stays on until its next tick and then corrects itself.
