@@ -53,25 +53,7 @@ Screens from the demo run. The owner signs once to set the rules; after that, no
 
 ## How it works
 
-```mermaid
-flowchart TD
-  A["1. Owner sets the rules once<br/>approved vendors, the line,<br/>daily cap, reserve"]
-  B["2a. Vendor files an invoice<br/>through the owner's link"]
-  C["2b. Owner drops in PDF or photo invoices<br/>Claude reads and flags anything odd<br/>Owner signs once"]
-  V["3. Weir vault on Unichain Sepolia<br/>holds the USDC and the rules"]
-  R["4. Weir reactive contract on Reactive Lasna<br/>sees the invoice about 1 second later"]
-  K["5. Reactive calls the vault back<br/>about 2 seconds after the invoice"]
-  OK["6a. Under the line: the vault checks<br/>the rules and pays the vendor in USDC"]
-  W["6b. Over the line: it waits for the owner,<br/>who pays it or schedules it"]
-
-  A --> V
-  B --> V
-  C --> V
-  V -->|"InvoiceQueued event"| R
-  R --> K
-  K --> OK
-  K --> W
-```
+![How Weir works: the owner sets the rules, invoices arrive by link or scan, the vault queues them, Reactive sees them and calls back, and the vault pays or waits for the owner](docs/images/architecture.png)
 
 1. The owner sets the rules once: which vendors are approved, the line (the most one payment can be without the owner), the daily cap and the reserve.
 2. Invoices arrive two ways. A vendor files through the owner's link, or the owner drops in PDFs and photos, Claude reads them and flags anything odd, and the owner files the good ones with one signature. Claude only advises; the vault's rules decide.
