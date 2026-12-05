@@ -9,6 +9,17 @@ Built for the Reactive Omni Buildathon, track **Set It and Forget It**.
 - Full evidence, every transaction: [`docs/EVIDENCE.md`](docs/EVIDENCE.md)
 - A failure and its recovery, live: [`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md)
 
+## The problem, and what we did about it
+
+**The problem.** Paying bills on chain is manual. Someone has to be online to review each invoice, send each payment, remember each due date, and top up when cash runs short. Automating it usually means writing contracts or running a bot with a key, which a small company or one person won't do. And an open invoice link invites spam and fraud.
+
+**What we did.**
+- **Rules instead of clicks.** The owner sets the rules once: approved vendors, a line, a daily cap, a reserve. Inside them, bills pay themselves. Outside them, they wait for the owner.
+- **Reactive is the payer.** No bot and no server of ours sends a payment. A reactive contract on Reactive Lasna watches the vault on Unichain Sepolia and calls it back to pay, about 2 seconds after the invoice.
+- **Time and cash handled by Reactive too.** Scheduled and recurring bills run on Reactive's clock, and a deposit makes it pay what was waiting for cash.
+- **No spam, less fraud.** Only approved wallets can file. Strangers can only ask to be approved. Claude reads PDF and photo invoices and flags odd ones, but only advises.
+- **When Reactive misses, the owner can recover.** A stuck invoice can be sent again, and the clock can be restarted. Both were proven live ([`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md)).
+
 ## What it does
 
 - **Rules, set once.** The line (the most one payment can be without the owner), a daily cap, a cash reserve, a pause switch, and a list of approved payees.
