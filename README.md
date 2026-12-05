@@ -73,7 +73,6 @@ Screens from the demo run. The owner signs once to set the rules; after that, no
 |---|---|---|
 | WeirReactive | Reactive Lasna (5318007) | [`0xd227bed6daA0c1E183fC39a454061763fA416e6A`](https://lasna.reactscan.net/address/0xd227bed6daA0c1E183fC39a454061763fA416e6A) |
 | WeirFactory | Unichain Sepolia (1301) | [`0x75C16981357877E426dC5BbA57e950762260952e`](https://sepolia.uniscan.xyz/address/0x75C16981357877E426dC5BbA57e950762260952e) |
-| Demo vault | Unichain Sepolia | [`0x7fDe2d4bFeCd26c1019c26a1966e8F2C33543Ecc`](https://sepolia.uniscan.xyz/address/0x7fDe2d4bFeCd26c1019c26a1966e8F2C33543Ecc) |
 | Callback proxy (Reactive's) | Unichain Sepolia | `0x775c9B990ADe401060B78D0e98684eEf8d2466C1` |
 | USDC (Circle) | Unichain Sepolia | `0x31d0220469e10c4E71834a79b1f276d740d3768F` |
 
