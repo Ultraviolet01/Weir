@@ -251,6 +251,10 @@ You need one key funded on two chains:
 - An approved vendor can file as many invoices as it likes. The line and the daily cap bound what it can be paid without the owner, and the owner can remove its approval at any time.
 - Unichain Sepolia's public RPC serves logs for at most 1,000 blocks a request, so the dashboard reads history in 1,000-block ranges and shows the last 3.5 days or so.
 
+## Roadmap (not built)
+
+- Scheduled cross-chain payments: swap or bridge USDC when a deposit arrives, or at an exact date and time, then pay an approved vendor on another chain. Reactive already reacts to deposits and runs Weir's clock, so both triggers fit. It would need a swap or bridge call limited to approved routes and payees, a slippage limit, a pending state until funds arrive, and a refund-and-requeue path if the swap fails. Weir does none of this today: it holds and pays USDC on Unichain Sepolia only, and the testnet has no dependable liquidity or bridge route to prove it.
+
 ## Libraries and AI-generated code
 
 | Library | Used for |
