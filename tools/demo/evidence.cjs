@@ -1,4 +1,4 @@
-// Writes docs/EVIDENCE.md from the evidence.json that tools/demo/demo.cjs produced.
+// Writes docs/EVIDENCE.md from the evidence.json that tools/demo/onchain-run.cjs produced.
 // Usage: node tools/demo/evidence.cjs <demo output dir> <video length, e.g. "2 min 44 s">
 // evidence.json may carry a "note": a paragraph printed under the intro (for example, which run the video shows).
 const fs = require("fs");
@@ -53,7 +53,7 @@ const txRows = ev.txs.map((t) => `| ${names[t.label] || t.label} | ${signers[t.w
 const onchain = ev.mode === "onchain";
 const intro = onchain
   ? `One continuous live run of the deployed contracts, driven by [\`tools/demo/onchain-run.cjs\`](../tools/demo/onchain-run.cjs) with separate wallets for the founder and two vendors (a third wallet, not approved, is refused). Every step was asserted on chain: ${pass} of ${ev.results.length} checks passed. Nothing here is mocked: the payer is the reactive contract on Reactive Lasna. The [demo video](https://youtu.be/gHsOfeOkCYw) (${length}) shows the same flow through the site, with the AI scan, on the previous deployment.`
-  : `One continuous, recorded run of the deployed contracts, driven through the real site ([\`tools/demo/demo.cjs\`](../tools/demo/demo.cjs); video: [YouTube](https://youtu.be/gHsOfeOkCYw), ${length}). Every step was asserted on chain: ${pass} of ${ev.results.length} checks passed. Nothing here is mocked: the founder, two vendors and a stranger are separate wallets, and the payer is the reactive contract on Reactive Lasna. The scan chapter calls the real Anthropic API (Claude Haiku 5.5) on the sample files in [\`docs/sample-invoices\`](sample-invoices).`;
+  : `One continuous, recorded run of the deployed contracts, (video: [YouTube](https://youtu.be/gHsOfeOkCYw), ${length}). Every step was asserted on chain: ${pass} of ${ev.results.length} checks passed. Nothing here is mocked: the founder, two vendors and a stranger are separate wallets, and the payer is the reactive contract on Reactive Lasna. The scan chapter calls the real Anthropic API (Claude Haiku 5.5) on the sample files in [\`docs/sample-invoices\`](sample-invoices).`;
 
 const md = `# Evidence: a live end-to-end run on testnet
 

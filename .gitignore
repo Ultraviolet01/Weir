@@ -7,4 +7,3 @@ contracts/typechain-types/
 contracts/coverage/
 web/dist/
 .rehearsal/
-tools/demo/voices

@@ -1,5 +1,4 @@
-// Weir: one continuous live run on Unichain Sepolia + Reactive Lasna, with no browser: the same steps and amounts as
-// tools/demo/demo.cjs, minus the site, the AI scan and the Excel export. Every step is asserted on chain.
+// Weir: one continuous live run on Unichain Sepolia + Reactive Lasna, with no browser: the same steps and amounts every time. Every step is asserted on chain.
 // Usage: DEPLOYER_PRIVATE_KEY=0x… node tools/demo/onchain-run.cjs <output dir>
 //   The deployer is the founder: it needs about 0.005 Unichain Sepolia ETH and 16 test USDC. Two vendor wallets are created
 //   for the run, given a little gas, and send their USDC back at the end. Needs `cd web && npm ci` (it uses viem from there).

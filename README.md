@@ -108,7 +108,7 @@ vault.runDue()  ◀── callback when due ────────────
 | `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (39 tests) |
 | `tools/demo/latency.cjs` | Origin-to-callback time for the flows in `docs/EVIDENCE.md`, from block timestamps |
 | `tools/demo/failure-run.cjs` | A live failure and its recovery: the reactive contract is starved of lREACT, an invoice gets no reaction, then it is refunded and the invoice is sent again ([`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md)) |
-| `tools/demo/onchain-run.cjs`, `tools/demo/demo.cjs`, `tools/demo/evidence.cjs` | The live run without a browser, the recorded run through the site, and the script that writes the evidence from either |
+| `tools/demo/onchain-run.cjs`, `tools/demo/evidence.cjs` | The live run without a browser, and the script that writes the evidence from it |
 | `docs/EVIDENCE.md`, `docs/sample-treasury-report.xlsx` | Transaction evidence and a sample Excel report from that run |
 | `contracts/scripts/deploy.cjs` | Deploys to Lasna and Unichain Sepolia and wires them together |
 | `web/` | Landing page, founder dashboard, vendor invoice page (React, Vite, viem) |
@@ -213,7 +213,6 @@ You need one key funded on two chains:
 
 3. Run the same flow yourself, with no browser: `DEPLOYER_PRIVATE_KEY=0x… node tools/demo/onchain-run.cjs <output dir>` (needs `cd web && npm ci`, and a funded key: about 0.005 Unichain Sepolia ETH and 16 test USDC; the two vendor wallets are created for you and send their USDC back). It asserts 25 checks on chain and takes about 6 minutes, most of it waiting for Reactive's clock. Then `node tools/demo/evidence.cjs <output dir> "2 min 50 s"` rewrites `docs/EVIDENCE.md` from what the run saw.
 4. The failure and its recovery, live: [`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md) (12 of 12 checks). Run it yourself with `DEPLOYER_PRIVATE_KEY=0x… node tools/demo/failure-run.cjs <output dir> <vault>` (about 14 minutes; the key must own the vault and the reactive contract).
-5. The recorded run through the site (with the AI scan and the video): `node tools/demo/demo.cjs <output dir>` (needs Playwright, the site on http://localhost:5174, and funded testnet keys in `.rehearsal/`; see the top of the script). It asserts 26 checks.
 
 ## Submission checklist (Reactive Omni Buildathon)
 
@@ -227,7 +226,7 @@ You need one key funded on two chains:
 | Demo video under 3 minutes | [YouTube](https://youtu.be/gHsOfeOkCYw) (2 min 50 s, with a voice-over). It shows the same flow through the site on the previous deployment; [`docs/EVIDENCE.md`](docs/EVIDENCE.md) has the run on the current one |
 | Reactive transactions and callbacks visible on chain (Execution) | `react()` on Lasna and the callbacks from Reactive's signer on Unichain Sepolia, all linked in the evidence ([`docs/EVIDENCE.md`](docs/EVIDENCE.md)). A failure and its recovery, live: [`docs/FAILURE-TEST.md`](docs/FAILURE-TEST.md) |
 | Reactive contract does real work (Integration) | It creates the subscriptions per vault, pays invoices, retries on deposits, and runs the clock itself, switching it on, faster, slower and off |
-| Docs someone else can follow (Craft) | The site's own page at `#/docs`, and this README: "Check it", "Deploy it", "Use it", and the recorded-run script |
+| Docs someone else can follow (Craft) | The site's own page at `#/docs`, and this README: "Check it", "Deploy it", "Use it" |
 
 ## Omni: what the 1-second blocks change for Weir
 
@@ -261,7 +260,6 @@ You need one key funded on two chains:
 | `ethers` | The deploy script |
 | `viem` | Chain reads and writes in the site |
 | React, Vite | The site |
-| `piper-tts` (Piper, open-source text to speech, MIT) with the `en_US-lessac-medium` voice from `rhasspy/piper-voices` | The demo video's voice-over (`tools/demo/narration.py`, `tools/demo/voiceover.py`). Not needed to run the app |
 | `@anthropic-ai/sdk` | The scan and note functions (Claude Haiku 5.5 reads invoice documents and writes the notes) |
 | `exceljs` | The dashboard's Excel treasury report (loaded only when exporting) |
 | Brevo transactional email API (HTTPS, called directly; no SDK) | The notifier's email notices, sent from the verified sender |
