@@ -29,6 +29,28 @@ Built for the Reactive Omni Buildathon, track **Set It and Forget It**.
 - **Scan invoices:** the owner drops PDFs or photos in. Claude reads them and flags anything odd. It only advises; the vault's rules decide.
 - **Email notices** from a small notifier service when a vendor asks for approval, a bill waits, is paid, or the vault runs short.
 
+## Weir at work
+
+Screens from the demo run. The owner signs once to set the rules; after that, nobody signs for the company.
+
+**1. Set the rules once.** The line, the daily cap and the reserve.
+![Rules page: the line, the daily cap and the reserve](docs/images/1-set-the-rules.jpg)
+
+**2. A vendor files an invoice. Reactive pays it in about 2 seconds.** Nobody at the company signs.
+![Paid: 1.00 USDC, about 2 seconds after filing](docs/images/2-paid-in-two-seconds.jpg)
+
+**3. Over the line, it waits for the owner, with the reason.**
+![A bill over the line waits for the owner](docs/images/3-over-the-line-waits.jpg)
+
+**4. Paid by Reactive.** The invoice list shows each bill paid, with the vault's checks.
+![Invoices page: bills paid by Reactive](docs/images/4-paid-by-reactive.jpg)
+
+**5. Scheduled and recurring bills run on Reactive's clock.** The vault tells Reactive when it next needs the clock, and the clock switches off when nothing is due.
+![Reactive's clock: two minutes later](docs/images/5-reactives-clock.jpg)
+
+**6. Everything is on record.** Every payment, with its transaction.
+![Activity page: every payment with its transaction](docs/images/6-every-payment-on-record.jpg)
+
 ## How it works
 
 ```mermaid
