@@ -179,6 +179,7 @@ export type OwnerCall =
   | { fn: "setPayee"; args: [Address, boolean, string] }
   | { fn: "setLimits"; args: [bigint, bigint] }
   | { fn: "setReserve"; args: [bigint] }
+  | { fn: "resync"; args: [] }
   | { fn: "fileMany"; args: [Address[], bigint[], string[]] }
   | { fn: "dismissRequest"; args: [Address] }
   | { fn: "setRequestsOpen"; args: [boolean] }

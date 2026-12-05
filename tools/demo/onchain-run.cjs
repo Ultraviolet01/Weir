@@ -29,7 +29,7 @@ const vaultAbi = parseAbi([
   "function getInvoice(uint256) view returns (Invoice)", "function balance() view returns (uint256)", "function requests() view returns (address[])",
   "function fileInvoice(uint128 amount, string ref) returns (uint256)", "function fileMany(address[] payees, uint128[] amounts, string[] refs)",
   "function setPayee(address payee, bool ok, string name)", "function setReserve(uint256)", "function authorize(uint256 id, uint64 at)",
-  "function addSchedule(address,uint128,uint32,uint64,string) returns (uint256)", "function stopSchedule(uint256)", "function requestAccess(string name, string note)",
+  "function addSchedule(address,uint128,uint32,uint64,string) returns (uint256)", "function stopSchedule(uint256)", "function resync()", "function requestAccess(string name, string note)",
   "event InvoiceQueued(uint256 indexed id, address indexed payee, uint256 amount)", "event InvoicePaid(uint256 indexed id, address indexed payee, uint256 amount, bool byOwner)",
   "event SchedulePaid(uint256 indexed scheduleId, address indexed payee, uint256 amount, uint64 forDue)", "event ShortBy(uint256 indexed id, uint256 amount)",
   "event ShortCleared()", "event NextDue(uint64 at)", "event InvoiceFiled(uint256 indexed id, address indexed payee, uint256 amount, string ref)",
@@ -141,6 +141,9 @@ const txs = [];
   console.log("  waiting for the clock…");
   ok("on the date, Reactive's clock paid the invoice and the recurring bill", await waitUntil(async () => (await status(V, 4)) === "Paid", 360000, 4000));
   ok("Reactive's record of the due time was cleared by the vault's answer, with no retry needed", await waitUntil(async () => (await rxRead("tries", [V])) === 0n, 90000));
+  // The owner can always tell Reactive when the vault next needs the clock (the way back after Reactive gives up).
+  await send("F", V, vaultAbi, "resync", [], "resync");
+  ok("resync(): the vault announced its next due time again and Reactive still holds it, with no retry pending", await waitUntil(async () => ((await rxRead("nextDue", [V])) > 0n && (await rxRead("tries", [V])) === 0n) || undefined, 90000));
   await send("F", V, vaultAbi, "stopSchedule", [0n], "call");
   ok("stop the recurring bill", true);
   ok("with nothing due, Reactive dropped its clock (no idle tick bills)", await waitUntil(async () => (await rxRead("cronTopic")) === 0n, 120000, 3000));

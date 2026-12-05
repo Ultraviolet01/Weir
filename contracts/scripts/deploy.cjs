@@ -30,7 +30,7 @@ async function main() {
   const lasnaFees = { maxPriorityFeePerGas: tip, maxFeePerGas: (fee.gasPrice ?? tip) * 3n / 2n + tip };
 
   const R = art("WeirReactive");
-  const reactive = await new ethers.ContractFactory(R.abi, R.bytecode, rnk).deploy(UNICHAIN_SEPOLIA.chainId, USDC, { value: REACTIVE_FUND, ...lasnaFees });
+  const reactive = await new ethers.ContractFactory(R.abi, R.bytecode, rnk).deploy(UNICHAIN_SEPOLIA.chainId, USDC, { value: REACTIVE_FUND, gasLimit: 2_500_000n, ...lasnaFees });
   await reactive.waitForDeployment();
   console.log("WeirReactive (Lasna)", reactive.target, "tx", reactive.deploymentTransaction().hash);
 
@@ -40,7 +40,7 @@ async function main() {
   const factoryBlock = (await factory.deploymentTransaction().wait()).blockNumber;
   console.log("WeirFactory (Unichain Sepolia)", factory.target, "block", factoryBlock);
 
-  const w = await reactive.watchFactory(factory.target, lasnaFees);
+  const w = await reactive.watchFactory(factory.target, { gasLimit: 400_000n, ...lasnaFees });
   await w.wait();
   console.log("watchFactory tx", w.hash);
   const out = { network: "testnet", reactive: reactive.target, factory: factory.target, factoryBlock, usdc: USDC, callbackProxy: CALLBACK_PROXY };

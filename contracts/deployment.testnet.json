@@ -1,11 +1,11 @@
 {
   "network": "testnet",
-  "reactive": "0x6580c3E9B20ab03Ec426233F2c8d6b4B3d7f38A2",
-  "factory": "0x9FcDEA91a400FB40306474b628FC2849004b4ae4",
-  "factoryBlock": 69615495,
+  "reactive": "0xd227bed6daA0c1E183fC39a454061763fA416e6A",
+  "factory": "0x75C16981357877E426dC5BbA57e950762260952e",
+  "factoryBlock": 69617042,
   "usdc": "0x31d0220469e10c4E71834a79b1f276d740d3768F",
   "callbackProxy": "0x775c9B990ADe401060B78D0e98684eEf8d2466C1",
-  "reactiveTx": "0x814c3f3f0150ff14e209a106678484974534e03492f1603ba21fd4064b72701a",
-  "factoryTx": "0x9e5278a413a5ecf0f82dfe26c141af36606f6cdc1580cc21b29031a9395b260c",
-  "watchTx": "0x41966aa6e85afeee93f304f693da0629c4d9acf9085c1e6f44a4ab77c3b9d047"
+  "reactiveTx": "0xebe12924d7fff9b6e06eb26498911ae656eb67979fdb9277ee82b2b69af89b76",
+  "factoryTx": "0xb9df558beb5fb844c180f69eb9733b0b691d497c7cb2a0749883a26e7e8cf887",
+  "watchTx": "0xae66fb4ef106f7cdf80eee6494621846c5eae168dff97d5b30f622df189f4cb9"
 }

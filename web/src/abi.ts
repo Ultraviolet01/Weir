@@ -48,6 +48,7 @@ export const vaultAbi = parseAbi([
   "function release(uint256 id)",
   "function reject(uint256 id)",
   "function requeue(uint256 id)",
+  "function resync()",
   "function addSchedule(address payee, uint128 amount, uint32 everySeconds, uint64 firstDue, string label) returns (uint256)",
   "function stopSchedule(uint256 sid)",
   "function setPaused(bool p)",

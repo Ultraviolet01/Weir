@@ -636,4 +636,71 @@ describe("Weir on Reactive", function () {
     await expect(vault.requeue(0)).to.be.revertedWithCustomError(vault, "NotWaiting"); // paid: nothing to send
     await expect(vault.requeue(99)).to.be.revertedWithCustomError(vault, "NotWaiting");
   });
+  // The factory allows 20 vaults per wallet, so a crowd of vaults comes from several wallets.
+  const crowd = {};
+  async function crowdVault(k, value = "0") {
+    const w = (crowd[Math.floor(k / 19)] ??= ethers.Wallet.createRandom().connect(ethers.provider));
+    await network.provider.send("hardhat_setBalance", [w.address, "0x56BC75E2D63100000"]);
+    const f = factory.connect(w);
+    await relay(await f.createVault("C" + k, usd(10), usd(25), { value: ethers.parseEther(value) }), 1);
+    return ethers.getContractAt("WeirVault", await factory.vaults((await factory.vaultCount()) - 1n), w);
+  }
+
+  it("after Reactive gives up, resync() starts the clock again even when limits and approvals say nothing", async function () {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    await relay(await vault.addSchedule(vendor.address, usd(1), 3600, now + 60, "bill"));
+    await later(120);
+    for (let k = 0; k < 3; k++) { expect((await tickRaw()).reqs.length).to.equal(1); await later(301); }
+    expect((await tickRaw()).named("GaveUp").length).to.equal(1);
+    expect(await reactive.nextDue(vault.target)).to.equal(0n);
+    // None of these announce a due time, because no schedule is parked on a reason.
+    await relay(await vault.setLimits(usd(10), usd(25)));
+    await relay(await vault.setReserve(0));
+    expect(await reactive.nextDue(vault.target)).to.equal(0n);
+    await expect(vault.connect(stranger).resync()).to.be.revertedWithCustomError(vault, "NotOwner");
+    await relay(await vault.resync());
+    expect(await reactive.nextDue(vault.target)).to.equal(BigInt(now + 60));
+    expect(await reactive.tries(vault.target)).to.equal(0n);
+    const t = await tickRaw();
+    expect(t.reqs.length).to.equal(1);
+    const before = await usdc.balanceOf(vendor.address);
+    await deliver(t.reqs[0]);
+    expect(await usdc.balanceOf(vendor.address)).to.equal(before + usd(1));
+  });
+
+  it("a tick reads only vaults with something due: its gas does not grow with the number of vaults watched", async function () {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    await relay(await vault.addSchedule(vendor.address, usd(1), 3600, now + 60, "bill"));
+    await later(120);
+    const gasOf = async () => {
+      const tick = { chainId, contractAddress: CRON_SOURCE, topic0: BigInt(CRON_TOPIC), topic1: 0, topic2: 0, topic3: 0, data: "0x", blockNumber: 1, opCode: 1, blockHash: 0, txHash: 0, logIndex: 0 };
+      return (await (await asSystem((sg) => reactive.connect(sg).react(tick))).wait()).gasUsed;
+    };
+    const alone = await gasOf();
+    // 200 more vaults, none with anything due (the factory's VaultCreated reaches Reactive through relay).
+    for (let k = 0; k < 200; k++) await crowdVault(k);
+    expect(await reactive.vaultCount()).to.equal(201n);
+    await later(301);
+    const crowded = await gasOf();
+    console.log("      tick gas with 1 vault watched:", alone.toString(), "with 201 watched:", crowded.toString());
+    expect(crowded).to.be.lessThan(alone + 20000n);
+  });
+
+  it("more vaults due than a tick reads: every one is served over successive ticks and the clock stays fast meanwhile", async function () {
+    const now = (await ethers.provider.getBlock("latest")).timestamp;
+    const vs = [vault];
+    for (let k = 0; k < 59; k++) vs.push(await crowdVault(k, "0.001"));
+    for (const v of vs) {
+      await relay(await v.addSchedule(owner.address, usd(1), 3600, now + 60, "b"), 1);
+    }
+    expect(await reactive.pending()).to.equal(60n);
+    await later(120);
+    const asked = new Set();
+    for (let round = 0; round < 12 && asked.size < 60; round++) {
+      const t = await tickRaw();
+      for (const r of t.reqs) asked.add(r.args.recipient);
+      expect(await reactive.cronTopic()).to.equal(BigInt(CRON_TOPIC)); // still due, so still fast
+    }
+    expect(asked.size).to.equal(60);
+  });
 });

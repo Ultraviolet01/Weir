@@ -105,7 +105,7 @@ vault.runDue()  ◀── callback when due ────────────
 | `contracts/contracts/WeirFactory.sol` | Creates one vault per company and emits `VaultCreated` |
 | `contracts/contracts/WeirReactive.sol` | The reactive contract on Lasna: subscriptions, `react()`, callbacks, and a Cron tick it subscribes to only while a vault has something due. A `runDue()` request that gets no answer is asked again, up to 3 times |
 | `contracts/contracts/reactive-lib/` | Reactive's Omni base contracts (`AbstractReactive`, `AbstractCallback`), copied unchanged from `Reactive-Network/reactive-lib-omni` |
-| `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (36 tests) |
+| `contracts/test/Weir.test.cjs` | The full loop on one local chain, with a stand-in system contract and callback proxy (39 tests) |
 | `tools/demo/onchain-run.cjs`, `tools/demo/demo.cjs`, `tools/demo/evidence.cjs` | The live run without a browser, the recorded run through the site, and the script that writes the evidence from either |
 | `docs/EVIDENCE.md`, `docs/sample-treasury-report.xlsx` | Transaction evidence and a sample Excel report from that run |
 | `contracts/scripts/deploy.cjs` | Deploys to Lasna and Unichain Sepolia and wires them together |
@@ -119,7 +119,7 @@ vault.runDue()  ◀── callback when due ────────────
 ## Check it
 
 1. Run `npm run verify`. See `VERIFY PASSED: contracts and web`. It runs the contract tests and the web tests, then builds the site.
-2. Run `cd contracts && npm test`. See 36 passing tests, including:
+2. Run `cd contracts && npm test`. See 39 passing tests, including:
    - "pays an approved payee under the line through a Reactive callback"
    - "refuses an invoice from a wallet the owner has not approved: no spam"
    - "pays a short bill as soon as the vault is topped up"
@@ -142,6 +142,9 @@ vault.runDue()  ◀── callback when due ────────────
    - "recurring bills and scheduled invoices all due at once, every list full, are paid over several callbacks with no failure"
    - "the most a callback has to read (every capped list full, none due) stays inside what a callback can spare"
    - "a queued bill whose callback never landed can be sent again, by its owner or payee, after 10 minutes"
+   - "after Reactive gives up, resync() starts the clock again even when limits and approvals say nothing"
+   - "a tick reads only vaults with something due: its gas does not grow with the number of vaults watched"
+   - "more vaults due than a tick reads: every one is served over successive ticks and the clock stays fast meanwhile"
    - "refuses callbacks that are not from the proxy, or not from Weir's reactive contract"
 
 3. Run `cd web && npm test`. See 23 passing tests, 13 of them for the AI functions: owner-only access, vendor names matching apart from a legal suffix, a payee the model picked being checked against the vendor name, a currency that is not clearly US dollars (none, a bare "$", USDT, another) locking the row, a blank vendor name needing a deliberate tick, a hostile model answer clamped, duplicate and currency checks that do not depend on the model, and refusal of bad uploads before any AI call.
@@ -190,23 +193,23 @@ You need one key funded on two chains:
 | System contract | Reactive Lasna | `0x8888888888888888888888888888888888888888` |
 | Callback proxy | Unichain Sepolia | `0x775c9B990ADe401060B78D0e98684eEf8d2466C1` |
 | USDC (Circle) | Unichain Sepolia | `0x31d0220469e10c4E71834a79b1f276d740d3768F` |
-| WeirReactive | Reactive Lasna | `0x6580c3E9B20ab03Ec426233F2c8d6b4B3d7f38A2` |
-| WeirFactory | Unichain Sepolia | `0x9FcDEA91a400FB40306474b628FC2849004b4ae4` |
+| WeirReactive | Reactive Lasna | `0xd227bed6daA0c1E183fC39a454061763fA416e6A` |
+| WeirFactory | Unichain Sepolia | `0x75C16981357877E426dC5BbA57e950762260952e` |
 
 ## The loop, on chain
 
 1. Run `DEPLOYER_PRIVATE_KEY=0x… VENDOR_PRIVATE_KEY=0x… node contracts/scripts/loop-demo.cjs`. See `fileInvoice … status Queued`, then `callback tx …` about 2 seconds later.
-2. Open [`docs/EVIDENCE.md`](docs/EVIDENCE.md): one live run on the current contracts (vault `0xCe6F55C200f39A1C0Df0A2f6b3990cF8731BBD3D`, 24 of 24 checks), with every transaction linked, from the origin event on Unichain Sepolia, through the reaction on Reactive Lasna, to the callback on Unichain Sepolia. The core of it:
+2. Open [`docs/EVIDENCE.md`](docs/EVIDENCE.md): one live run on the current contracts (vault `0x7fDe2d4bFeCd26c1019c26a1966e8F2C33543Ecc`, 25 of 25 checks), with every transaction linked, from the origin event on Unichain Sepolia, through the reaction on Reactive Lasna, to the callback on Unichain Sepolia. The core of it:
 
 | Origin event (Unichain Sepolia) | Reaction (Reactive Lasna) | Callback (Unichain Sepolia) |
 |---|---|---|
-| `createVault`: `0xe96291200c1741aa47736b5a4e8759b4236ff19c115792dc99fddf973c9c6cc6` | `Watching`: `0x4bf17c3f8e9bee517f12affa1b086d146eb933c136a53dbcbc31401e6881118f` | |
-| `fileInvoice` (`InvoiceQueued`): `0xb749e6a9c269718c09a4655754a4846a99e2e40c1ee40369493a39ba9a7d1cdb` | `PayRequested`: `0x21eea3f68902ebe43c6552a22dd56d9c458a4e483656a8d18db051f51343d35d` | `settle()`: `0x3be494835162865543fa42aa6124c2273a162e9fe4169cec1ba681aa55ce856c` |
-| `fileMany` of two invoices (`InvoiceQueued` x2): `0xfa72361417e5a5eb035c95165e76b94223a237ab1b7b27f8419def16eb3c83c6` | `PayRequested`: `0x6fe7efbbd8b1fc6b7a4bf9009993288afcf5cb4d95b8f9497431dfeb8265a62b` | `settle()`: `0xfc7e1396a05cc893122b8a0e8639fc467b9f0e7e69b8ac595750cd3f6d1d0f63` |
-| USDC deposit (`Transfer`): `0x9042e8dccdf4450ab44a580fad8f561acd1500fede8f3e49e24beed764a614a6` | `RetryRequested`: `0xe02ff46ee691ef1380e2eb14662bc7626fcd0248fcd1d36a0617a7df4e3a46ab` | `retryShort()`: `0xbafd59eb908939724dcc8d23ed470f835dd190110090a2a0b46163f3c6a23be8` |
-| `authorize` / `addSchedule` (`NextDue`): `0xf2a026e3b55d12803cdbe3a1cfbf4627e6716f037eb0eee6ee0386dc3952aba7` | Cron tick, `DueRequested`: `0x1513d182f1f4b7440472f73e5fc59cb1708685a05d63f3c4a342f18c16e19a9a` | `runDue()`: `0x4d36080e3f86f7247948f6db26efa92af64d4c0ca50a4df2d0f9fc6b7a1b3e7e` |
+| `createVault`: `0x7a507b30ce4db9386edd5235f2c4da90a10258d9ca8c8989cedb79a576fb2ef6` | `Watching`: `0x2e152a6382e917de21f187b08f7c3d91a24cc4b81c3b991899bcdbc4c7d32f9a` | |
+| `fileInvoice` (`InvoiceQueued`): `0x3b9a9f2d075d3f126590f3467c97ffa99adb553dd3333a9aa38457bd896f7062` | `PayRequested`: `0xa3901132e62871b84c3605ce1394b1c4c14c79852aa06f21de2acda298026243` | `settle()`: `0x218fbae616add01de109d7d175c9d976dac3aa8194f149928a4c0f3dcb3eb4fc` |
+| `fileMany` of two invoices (`InvoiceQueued` x2): `0xcb02b362e062d4f914271537531f4569054ae354c97e8ba7e723ebcdaa142ae7` | `PayRequested`: `0xd0bc796a585a76b5efb1754714c0d986888e3deae383198e4f291a1a99935e2e` | `settle()`: `0xd3819ade5663b10cfe702f2f1ae8d0a2412b844c1dd4b72cf8b5c4f11e845689` |
+| USDC deposit (`Transfer`): `0xe66f5afb50cfe8ee34e91b80f364a7dff93d00cdaa944c29e99d8771004bc194` | `RetryRequested`: `0xc8c43e89450225549e897fd3096d20ecd5898d00338c0c6ca797945a0e7db907` | `retryShort()`: `0x41d0a5cb111525251601fc1f15fd54f13eaa04b5efcb5d24bbcb1a030fe92475` |
+| `authorize` / `addSchedule` (`NextDue`): `0x9270b508f1fe8f5df5e56a26b095cfa48592b93b51091206a9d69b699cfd0cad` | Cron tick, `DueRequested`: `0x8adf1aa48bba045a85b36b4f72e1d4215fdc8a099006d9c16f47add36c86520c` | `runDue()`: `0x6b5dd52caf2d2122e60496d32f26597e4809fd684a3c173cc80b75d425835810` |
 
-3. Run the same flow yourself, with no browser: `DEPLOYER_PRIVATE_KEY=0x… node tools/demo/onchain-run.cjs <output dir>` (needs `cd web && npm ci`, and a funded key: about 0.005 Unichain Sepolia ETH and 16 test USDC; the two vendor wallets are created for you and send their USDC back). It asserts 24 checks on chain and takes about 6 minutes, most of it waiting for Reactive's clock. Then `node tools/demo/evidence.cjs <output dir> "2 min 50 s"` rewrites `docs/EVIDENCE.md` from what the run saw.
+3. Run the same flow yourself, with no browser: `DEPLOYER_PRIVATE_KEY=0x… node tools/demo/onchain-run.cjs <output dir>` (needs `cd web && npm ci`, and a funded key: about 0.005 Unichain Sepolia ETH and 16 test USDC; the two vendor wallets are created for you and send their USDC back). It asserts 25 checks on chain and takes about 6 minutes, most of it waiting for Reactive's clock. Then `node tools/demo/evidence.cjs <output dir> "2 min 50 s"` rewrites `docs/EVIDENCE.md` from what the run saw.
 4. The recorded run through the site (with the AI scan and the video): `node tools/demo/demo.cjs <output dir>` (needs Playwright, the site on http://localhost:5174, and funded testnet keys in `.rehearsal/`; see the top of the script). It asserts 26 checks.
 
 ## Submission checklist (Reactive Omni Buildathon)
@@ -226,10 +229,10 @@ You need one key funded on two chains:
 ## Known limits
 
 - Each callback is paid by the vault in Unichain Sepolia ETH. A vault with no ETH and some debt stops receiving callbacks until it is topped up (the Vault page shows the balance).
-- Reactive's Cron tick is billed whether or not anything is due, so the reactive contract subscribes only while some vault has something due, and picks the tick by how far away that is: about every 2 minutes within 15 minutes, every 17 minutes within 5 hours, every 3 hours beyond. A tick serves at most 10 vaults and reads every watched vault's due time, so a single reactive contract suits a few hundred vaults. Every Reactive reaction costs it about 0.025 lREACT on Lasna at today's gas price; keep it funded (send lREACT to it, or `depositTo` on the system contract).
+- Reactive's Cron tick is billed whether or not anything is due, so the reactive contract subscribes only while some vault has something due, and picks the tick by how far away that is: about every 2 minutes within 15 minutes, every 17 minutes within 5 hours, every 3 hours beyond. A tick calls back at most 10 vaults and reads at most 40 vaults that have a due time; vaults with nothing due are never read, so a tick costs the same with 1 vault watched or 200 (a test measures it: about 60,000 gas either way). If more than 40 are due, the clock stays on its fast tick until all are served. Every Reactive reaction costs it about 0.025 lREACT on Lasna at today's gas price; keep it funded (send lREACT to it, or `depositTo` on the system contract).
 - A vault's callback pays at most 8 scheduled invoices per call (fewer if gas runs low); the rest are served on the next tick.
 - A recurring bill that cannot be paid (the vault is paused, short of cash, over the daily cap, or the payee is not approved) does not make Reactive call the vault on every tick. It waits for what could change the outcome: a deposit, an unpause, an approval, a change to the limits or the reserve, or the next UTC day for the daily cap. Until then Reactive's clock is off for it. A missed bill is paid once the block clears, and a bill that missed several periods catches up one period per tick.
-- Reactive Network does not retry a failed callback, and charges it. Weir covers that itself. For `runDue()`, Reactive keeps a vault's due time until the vault answers with the next one, and asks again after 5 minutes, up to 3 times; after that it stops until the vault announces a due time again (any owner action that changes a schedule, an approval, the limits or a pause). For `settle()`, a queued invoice whose callback never landed can be sent again with **Send again** on the Invoices page; the vault allows it every 10 minutes, to its owner or the payee.
+- Reactive Network does not retry a failed callback, and charges it. Weir covers that itself. For `runDue()`, Reactive keeps a vault's due time until the vault answers with the next one, and asks again after 5 minutes, up to 3 times; after that it stops until the vault announces a due time again: adding or stopping a schedule, an unpause, or **Wake Reactive** on the Recurring page (the owner's `resync()`, which always announces the vault's next due time). Changing a payee, the limits or the reserve announces it only when a recurring bill was waiting on a reason, so after a give-up use Wake Reactive. For `settle()`, a queued invoice whose callback never landed can be sent again with **Send again** on the Invoices page; the vault allows it every 10 minutes, to its owner or the payee.
 - A callback must fit in its gas, so the vault's lists are capped: 15 recurring bills, 15 scheduled invoices, 20 invoices waiting for cash. Past that, a bill waits for the owner (the Invoices page shows it as waiting, with the reason) and a new recurring bill is refused until one is stopped. Each callback also stops starting new payments when gas runs low and leaves a backlog, which makes the vault ask Reactive's clock for another callback at once, so a large batch due together is paid over several callbacks about 2 minutes apart, not in one. The callback limit is 900,000 gas and the callback proxy keeps about 130,000 of it; in the tests, with every list full and everything due at once, the busiest callback used about 555,000.
 - Reactive keeps retrying a short vault on every deposit until the vault emits `ShortCleared`, so a retry callback that fails (for example when the vault has no ETH for callbacks) is tried again on the next deposit. Each of those deposits costs one callback.
 - The scan: an invoice in another currency, or with no clear currency (none, a bare "$", USDT), stays locked until the owner types its USDC amount (Weir does not convert), and a row whose payee name differs from the vendor on the document is not ticked by default. The model's payee choice is never trusted on its own: the name is compared in code.

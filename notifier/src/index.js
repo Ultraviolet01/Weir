@@ -7,8 +7,8 @@ import { createPublicClient, http as viemHttp, parseAbi, parseEventLogs, recover
 import { unichainSepolia } from "viem/chains";
 
 const env = process.env;
-const FACTORY = getAddress(env.FACTORY ?? "0x9FcDEA91a400FB40306474b628FC2849004b4ae4");
-const FACTORY_BLOCK = BigInt(env.FACTORY_BLOCK ?? "69615495");
+const FACTORY = getAddress(env.FACTORY ?? "0x75C16981357877E426dC5BbA57e950762260952e");
+const FACTORY_BLOCK = BigInt(env.FACTORY_BLOCK ?? "69617042");
 const RPC = env.RPC_URL ?? "https://sepolia.unichain.org";
 const SITE = env.SITE_URL ?? "https://tryweir.vercel.app";
 const SENDER = { email: env.SENDER_EMAIL ?? "weiralerts@gmail.com", name: env.SENDER_NAME ?? "Weir" };

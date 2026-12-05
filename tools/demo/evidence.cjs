@@ -47,7 +47,7 @@ for (const r of requests) {
   loop.push([origin || "", `\`${kind}\` ${rx(r.tx)}`, cb ? `${label}: ${uni(cb[0])} (block ${cb[1].block}, ${cb[1].events.map((e) => `\`${e}\``).join(", ")})` : label]);
 }
 const signers = { F: "Founder", N: "Vendor 1 (Northwind)", G: "Vendor 2 (Greenleaf)" };
-const names = { createVault: "Create the company (vault)", setPayee: "Approve a vendor", setReserve: "Set the reserve", transfer: "Deposit USDC", requestAccess: "An unapproved wallet asks to be approved", fileInvoice: "File an invoice", fileMany: "File two invoices for approved payees (one signature)", authorize: "Schedule a waiting bill", addSchedule: "Add a recurring bill", call: "Stop the recurring bill" };
+const names = { createVault: "Create the company (vault)", setPayee: "Approve a vendor", setReserve: "Set the reserve", transfer: "Deposit USDC", requestAccess: "An unapproved wallet asks to be approved", fileInvoice: "File an invoice", fileMany: "File two invoices for approved payees (one signature)", authorize: "Schedule a waiting bill", addSchedule: "Add a recurring bill", resync: "Tell Reactive the next due time again (resync)", call: "Stop the recurring bill" };
 const txRows = ev.txs.map((t) => `| ${names[t.label] || t.label} | ${signers[t.who]} | ${uni(t.hash)} |`);
 
 const onchain = ev.mode === "onchain";
@@ -86,7 +86,7 @@ ${txRows.join("\n")}
 
 ${ev.results.map((r) => `- ${r.pass ? "PASS" : "FAIL"}: ${r.name}${r.extra ? ` (${r.extra})` : ""}`).join("\n")}
 
-## Also covered by the contract tests (\`cd contracts && npm test\`, 36 tests)
+## Also covered by the contract tests (\`cd contracts && npm test\`, 39 tests)
 
 - A bill blocked only by the daily cap is paid after midnight UTC, and goes back to the owner if its payee was removed meanwhile (needs a UTC day boundary, so it is tested on a local chain).
 - A scheduled bill is held while payments are paused, and wakes after the unpause.
@@ -97,6 +97,8 @@ ${ev.results.map((r) => `- ${r.pass ? "PASS" : "FAIL"}: ${r.name}${r.extra ? ` (
 - Reactive keeps retrying a short vault on every deposit until the vault says \`ShortCleared\`, so a retry callback that never arrives is not lost.
 - A \`runDue()\` callback that gets no answer is asked for again after 5 minutes, up to 3 times; Reactive then stops until the vault announces a due time again. A callback that lands answers Reactive and ends the retrying.
 - A vault keeps at most 15 recurring bills, 15 scheduled bills and 20 bills waiting for cash; past that a bill waits for the owner. Every loop in a callback stops starting work when gas runs low and leaves a backlog, which makes the vault ask for another callback at once. A test with every list full and everything due at once pays all of it over several callbacks, none above 770,000 gas (what the vault gets of the 900,000 requested, after the proxy's own reserve).
+- After Reactive gives up, the owner's \`resync()\` announces the due time again and the clock restarts, even when limits and approvals announce nothing (the live run also calls it).
+- A tick reads only vaults that have something due, at most 40: with 200 more vaults watched it costs the same gas, and 60 due vaults are all served over several ticks.
 - A queued bill whose callback never landed can be sent to Reactive again (\`requeue\`) by its owner or payee, once every 10 minutes.
 - Only Weir's reactive contract, through the callback proxy, can call the vault's callback functions.
 

@@ -286,6 +286,13 @@ contract WeirVault is AbstractCallback, ReentrancyGuard {
         emit InvoiceQueued(id, v.payee, v.amount);
     }
 
+    /// @notice Tell Reactive when this vault next needs the clock, whatever else changed. Use it when Reactive gave up
+    /// (GaveUp) after callbacks that never landed, or when a recurring bill seems stuck: it re-announces the due time
+    /// and Reactive starts asking again. It changes nothing in the vault.
+    function resync() external onlyOwner {
+        emit NextDue(_nextWake());
+    }
+
     // ------------------------------------------------------------ owner
 
     function setPayee(address payee, bool ok, string calldata name) external onlyOwner {

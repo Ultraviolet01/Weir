@@ -50,6 +50,12 @@ export default function Recurring() {
               </tbody>
             </table></div>
           )}
+          {data.schedules.some((s) => s.active) && (
+            <p className="hint muted">
+              A bill past its date and still unpaid? Reactive may have given up after callbacks that never landed.{" "}
+              <button className="btn ghost sm" disabled={busy || !isOwner} onClick={() => void sign("Tell Reactive when the next bill is due", { fn: "resync", args: [] })}>Wake Reactive</button>
+            </p>
+          )}
         </Card>
         <Card title="Add a recurring bill" sub="To an approved payee">
           {approved.length === 0 ? <Empty>Approve a payee first.</Empty> : (
